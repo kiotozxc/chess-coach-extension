@@ -7,6 +7,7 @@ const DEFAULTS = {
   skill: 20,
   showDelaySec: 0,
   autoMove: false,
+  autoMoveDelayMs: 300,
   bestColor: '#81b64c',
   altColor: '#f7c631',
   otherColor: '#95918c',
@@ -82,17 +83,19 @@ function dlog(msg) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'coach-live') {
     if (
-      settings.enabled &&
-      isBotGame() &&
-      !(settings.showDelaySec | 0) &&
       msg.fen === lastAnalyzedFen &&
       Array.isArray(msg.lines) &&
       msg.lines.length
     ) {
-      lastRenderedFen = msg.fen;
       lastLines = msg.lines;
       lastLinesFen = msg.fen;
-      renderResult(msg.lines, msg.fen);
+      if (settings.enabled && isBotGame()) {
+        tryAutoMove(msg.lines, msg.fen);
+        if (!(settings.showDelaySec | 0)) {
+          lastRenderedFen = msg.fen;
+          renderResult(msg.lines, msg.fen);
+        }
+      }
     }
     return false;
   }
@@ -369,6 +372,7 @@ function requestAnalysis() {
   if (!settings.enabled || !isBotGame()) {
     clearArrows();
     updateBadge();
+    safeSend({ type: 'coach-idle' });
     return;
   }
   const fen = pageFenFresh() ? pageFen.fen : buildFen();
@@ -421,19 +425,29 @@ function requestAnalysis() {
 }
 
 let lastAutoMovedFen = null;
+let autoMoveTimer = null;
 
 function tryAutoMove(lines, fen) {
   if (!settings.autoMove || !settings.enabled || !isBotGame()) return;
-  if (!lines || !lines.length) return;
-  if (!fen || fen === lastAutoMovedFen) return;
+  if (!lines || !lines.length || !fen) return;
+  const uci = lines[0] && lines[0].uci;
+  if (!uci || uci.length < 4) return;
+  if (fen === lastAutoMovedFen) return;
   const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
   const myColor = pageFenFresh() && pageFen.playingAs ? pageFen.playingAs : null;
   if (myColor && turn !== myColor) return;
-  const uci = lines[0] && lines[0].uci;
-  if (!uci || uci.length < 4) return;
-  lastAutoMovedFen = fen;
-  dlog('автоход: ' + uci);
-  setTimeout(() => playMove(uci.slice(0, 2), uci.slice(2, 4), uci.slice(4, 5)), 150);
+  const curFen = pageFenFresh() ? pageFen.fen : lastAnalyzedFen;
+  if (fen !== curFen) return;
+  clearTimeout(autoMoveTimer);
+  const delay = Math.max(0, settings.autoMoveDelayMs | 0);
+  autoMoveTimer = setTimeout(() => {
+    autoMoveTimer = null;
+    if (fen === lastAutoMovedFen) return;
+    if (pageFenFresh() && pageFen.fen !== fen) return;
+    lastAutoMovedFen = fen;
+    dlog('автоход: ' + uci);
+    playMove(uci.slice(0, 2), uci.slice(2, 4), uci.slice(4, 5));
+  }, delay);
 }
 
 function playMove(from, to, promo) {

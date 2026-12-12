@@ -13,6 +13,10 @@ let current = null;
 let pending = null;
 let analyzing = false;
 let safetyTimer = null;
+let idleTimer = null;
+let deepenPaused = false;
+const IDLE_GAP_MS = 350;
+const DEEPEN_CAP_MS = 8000;
 
 let multipvLines = new Map();
 let currentMultiPv = 1;
@@ -140,13 +144,41 @@ function handleEngineLine(line, resolveInit) {
     analyzing = false;
     const move = line.split(/\s+/)[1];
     elog('bestmove ' + move);
+    const fin = current;
     finishCurrent(move === '(none)' ? [] : undefined);
     if (pending) {
       const next = pending;
       pending = null;
       startAnalysis(next);
+      return;
+    }
+    if (fin && fin.fen && move !== '(none)' && !fin.noDeepen) {
+      scheduleDeepening(fin);
     }
   }
+}
+
+function scheduleDeepening(req) {
+  clearTimeout(idleTimer);
+  if (deepenPaused) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (pending) {
+      const next = pending;
+      pending = null;
+      startAnalysis(next);
+      return;
+    }
+    const nextMovetime = Math.min(DEEPEN_CAP_MS, Math.max(600, (req.movetime | 0) * 2));
+    elog('углубление: ' + nextMovetime + 'мс');
+    startAnalysis({
+      fen: req.fen,
+      movetime: nextMovetime,
+      multipv: req.multipv,
+      skill: req.skill,
+      tabId: req.tabId
+    });
+  }, IDLE_GAP_MS);
 }
 
 function finishCurrent(noMoves) {
@@ -167,6 +199,8 @@ function finishCurrent(noMoves) {
 }
 
 function startAnalysis(req) {
+  clearTimeout(idleTimer);
+  idleTimer = null;
   current = req;
   multipvLines = new Map();
   analyzing = true;
@@ -212,8 +246,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
+  if (msg.type === 'coach-idle') {
+    if (msg.from !== 'background') return false;
+    clearTimeout(idleTimer);
+    idleTimer = null;
+    deepenPaused = true;
+    if (pending) {
+      const p = pending;
+      pending = null;
+      const w = waiters.get(p.fen);
+      waiters.delete(p.fen);
+      if (w) w({ fen: p.fen, lines: [], superseded: true });
+    }
+    elog('пауза углубления');
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (msg.type === 'coach-analyze') {
     if (msg.from !== 'background') return false;
+    deepenPaused = false;
     const req = {
       fen: msg.fen,
       movetime: Math.min(20000, Math.max(1, msg.movetime | 0 || 600)),

@@ -7,6 +7,7 @@ const DEFAULTS = {
   skill: 20,
   showDelaySec: 0,
   autoMove: false,
+  autoMoveDelayMs: 300,
   bestColor: '#81b64c',
   altColor: '#f7c631',
   otherColor: '#95918c',
@@ -31,6 +32,7 @@ async function load() {
   $('otherColor').value = s.otherColor;
   $('showEval').checked = s.showEval;
   $('autoMove').checked = s.autoMove;
+  $('autoMoveDelay').value = s.autoMoveDelayMs;
   refreshLabels(s);
 }
 
@@ -40,6 +42,11 @@ function refreshLabels(s) {
     ? s.movetimeMs + ' мс'
     : (s.movetimeMs / 1000).toFixed(1).replace(/\.0$/, '') + ' с';
   $('showDelayVal').textContent = s.showDelaySec ? s.showDelaySec + ' с' : 'выкл';
+  $('autoMoveDelayVal').textContent = s.autoMoveDelayMs
+    ? (s.autoMoveDelayMs < 1000
+      ? s.autoMoveDelayMs + ' мс'
+      : (s.autoMoveDelayMs / 1000).toFixed(1).replace(/\.0$/, '') + ' с')
+    : 'мгновенно';
   $('thicknessVal').textContent = s.thickness;
   $('opacityVal').textContent = s.opacity + '%';
 }
@@ -57,13 +64,14 @@ function save() {
     altColor: $('altColor').value,
     otherColor: $('otherColor').value,
     showEval: $('showEval').checked,
-    autoMove: $('autoMove').checked
+    autoMove: $('autoMove').checked,
+    autoMoveDelayMs: parseInt($('autoMoveDelay').value, 10)
   };
   refreshLabels(s);
   chrome.storage.sync.set(s);
 }
 
-for (const id of ['enabled', 'arrowCount', 'skill', 'movetime', 'showDelaySec', 'thickness', 'opacity', 'bestColor', 'altColor', 'otherColor', 'showEval', 'autoMove']) {
+for (const id of ['enabled', 'arrowCount', 'skill', 'movetime', 'showDelaySec', 'thickness', 'opacity', 'bestColor', 'altColor', 'otherColor', 'showEval', 'autoMove', 'autoMoveDelay']) {
   $(id).addEventListener('input', save);
   $(id).addEventListener('change', save);
 }

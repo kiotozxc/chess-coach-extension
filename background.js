@@ -35,7 +35,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     return false;
   }
-  if (msg && (msg.type === 'coach-analyze' || msg.type === 'coach-status' || msg.type === 'coach-warmup')) {
+  if (msg && (msg.type === 'coach-analyze' || msg.type === 'coach-status' || msg.type === 'coach-warmup' || msg.type === 'coach-idle')) {
     const tabId = sender.tab && sender.tab.id;
     ensureOffscreen()
       .then(() => chrome.runtime.sendMessage({ ...msg, from: 'background', tabId }))
