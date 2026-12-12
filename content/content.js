@@ -346,8 +346,14 @@ function requestAnalysis() {
         dlog('ошибка движка: ' + (res && res.error ? res.error : 'нет ответа'));
         return;
       }
-      if (res.superseded) return;
-      if (res.fen !== lastAnalyzedFen) return;
+      if (res.superseded) {
+        dlog('запрос устарел (заменён новым)');
+        return;
+      }
+      if (res.fen !== lastAnalyzedFen) {
+        dlog('ответ опоздал: позиция уже изменилась');
+        return;
+      }
       dlog('результат: ' + res.lines.length + ' ход(ов)');
       renderResult(res.lines);
     })

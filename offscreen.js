@@ -12,10 +12,17 @@ let lastError = null;
 let current = null;
 let pending = null;
 let analyzing = false;
+let safetyTimer = null;
 
 let multipvLines = new Map();
 let currentMultiPv = 1;
 const waiters = new Map();
+
+const engLog = [];
+function elog(msg) {
+  engLog.push({ t: new Date().toTimeString().slice(0, 8), msg });
+  if (engLog.length > 40) engLog.shift();
+}
 
 function post(str) {
   if (worker) worker.postMessage(str);
@@ -79,6 +86,7 @@ function spawnWorker() {
       killWorker();
       lastError = String(err && err.message || err);
       initFailedUntil = Date.now() + INIT_RETRY_MS;
+      elog('init failed: ' + lastError);
       throw err;
     }
   );
@@ -91,6 +99,7 @@ function handleEngineLine(line, resolveInit) {
     return;
   }
   if (line.startsWith('readyok')) {
+    elog('движок готов');
     resolveInit(true);
     return;
   }
@@ -113,8 +122,10 @@ function handleEngineLine(line, resolveInit) {
     return;
   }
   if (line.startsWith('bestmove')) {
+    if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
     analyzing = false;
     const move = line.split(/\s+/)[1];
+    elog('bestmove ' + move);
     finishCurrent(move === '(none)' ? [] : undefined);
     if (pending) {
       const next = pending;
@@ -131,9 +142,7 @@ function finishCurrent(noMoves) {
   const resolve = waiters.get(req.fen);
   waiters.delete(req.fen);
   let lines = [];
-  if (noMoves !== undefined) {
-    lines = [];
-  } else {
+  if (noMoves === undefined) {
     for (let i = 1; i <= req.multipv; i++) {
       const l = multipvLines.get(i);
       if (l) lines.push(l);
@@ -147,12 +156,26 @@ function startAnalysis(req) {
   current = req;
   multipvLines = new Map();
   analyzing = true;
+  const movetime = Math.max(50, req.movetime | 0);
   if (req.multipv !== currentMultiPv) {
     currentMultiPv = req.multipv;
     post('setoption name MultiPV value ' + req.multipv);
   }
+  elog('go: ' + req.fen.split(' ').slice(0, 2).join(' ') + ' (' + movetime + 'мс)');
   post('position fen ' + req.fen);
-  post('go movetime ' + Math.max(50, req.movetime | 0));
+  post('go movetime ' + movetime);
+  safetyTimer = setTimeout(() => {
+    if (current !== req) return;
+    elog('страховочный таймер');
+    if (analyzing) post('stop');
+    analyzing = false;
+    finishCurrent(undefined);
+    if (pending) {
+      const next = pending;
+      pending = null;
+      startAnalysis(next);
+    }
+  }, movetime * 2 + 2000);
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -160,7 +183,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'coach-status') {
     spawnWorker().catch(() => {});
-    sendResponse({ ready: engineReady, analyzing, error: lastError });
+    sendResponse({ ready: engineReady, analyzing, error: lastError, log: engLog.slice(-15) });
     return false;
   }
 
@@ -182,10 +205,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     spawnWorker()
       .then(() => {
-        if (analyzing && current) {
-          if (current.fen === req.fen) return;
+        if (analyzing) {
+          if (pending && pending.fen !== req.fen) {
+            const replaced = waiters.get(pending.fen);
+            waiters.delete(pending.fen);
+            if (replaced) replaced({ fen: pending.fen, lines: [], superseded: true });
+          }
           pending = req;
-          post('stop');
         } else {
           startAnalysis(req);
         }

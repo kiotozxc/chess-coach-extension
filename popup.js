@@ -62,6 +62,8 @@ function setLine(id, text, cls) {
   el.className = 'line' + (cls ? ' ' + cls : '');
 }
 
+let engineLogShown = '';
+
 async function refreshEngineStatus() {
   try {
     const res = await chrome.runtime.sendMessage({ type: 'coach-status' });
@@ -73,6 +75,14 @@ async function refreshEngineStatus() {
       setLine('diagEngine', 'Движок: запускается…');
     } else {
       setLine('diagEngine', 'Движок: ещё не запущен (запустится при первом ходе)');
+    }
+    if (res && res.log && res.log.length) {
+      const txt = res.log.map((l) => l.t + ' ' + l.msg).join('\n');
+      if (txt !== engineLogShown) {
+        engineLogShown = txt;
+        $('diagEngineLog').textContent = txt;
+        $('diagEngineLog').scrollTop = $('diagEngineLog').scrollHeight;
+      }
     }
     return res;
   } catch (e) {
