@@ -8,6 +8,8 @@ const DEFAULTS = {
   showDelaySec: 0,
   autoMove: false,
   autoMoveDelayMs: 300,
+  liveUpdateMs: 333,
+  arrowHoldMs: 1000,
   bestColor: '#81b64c',
   altColor: '#f7c631',
   otherColor: '#95918c',
@@ -33,6 +35,8 @@ async function load() {
   $('showEval').checked = s.showEval;
   $('autoMove').checked = s.autoMove;
   $('autoMoveDelay').value = s.autoMoveDelayMs;
+  $('liveUpdate').value = s.liveUpdateMs;
+  $('arrowHold').value = s.arrowHoldMs;
   refreshLabels(s);
 }
 
@@ -47,6 +51,12 @@ function refreshLabels(s) {
       ? s.autoMoveDelayMs + ' мс'
       : (s.autoMoveDelayMs / 1000).toFixed(1).replace(/\.0$/, '') + ' с')
     : 'мгновенно';
+  $('liveUpdateVal').textContent = s.liveUpdateMs + ' мс';
+  $('arrowHoldVal').textContent = s.arrowHoldMs
+    ? (s.arrowHoldMs < 1000
+      ? s.arrowHoldMs + ' мс'
+      : (s.arrowHoldMs / 1000).toFixed(1).replace(/\.0$/, '') + ' с')
+    : 'выкл';
   $('thicknessVal').textContent = s.thickness;
   $('opacityVal').textContent = s.opacity + '%';
 }
@@ -65,13 +75,15 @@ function save() {
     otherColor: $('otherColor').value,
     showEval: $('showEval').checked,
     autoMove: $('autoMove').checked,
-    autoMoveDelayMs: parseInt($('autoMoveDelay').value, 10)
+    autoMoveDelayMs: parseInt($('autoMoveDelay').value, 10),
+    liveUpdateMs: parseInt($('liveUpdate').value, 10),
+    arrowHoldMs: parseInt($('arrowHold').value, 10)
   };
   refreshLabels(s);
   chrome.storage.sync.set(s);
 }
 
-for (const id of ['enabled', 'arrowCount', 'skill', 'movetime', 'showDelaySec', 'thickness', 'opacity', 'bestColor', 'altColor', 'otherColor', 'showEval', 'autoMove', 'autoMoveDelay']) {
+for (const id of ['enabled', 'arrowCount', 'skill', 'movetime', 'showDelaySec', 'liveUpdate', 'arrowHold', 'thickness', 'opacity', 'bestColor', 'altColor', 'otherColor', 'showEval', 'autoMove', 'autoMoveDelay']) {
   $(id).addEventListener('input', save);
   $(id).addEventListener('change', save);
 }

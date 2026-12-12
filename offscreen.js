@@ -125,7 +125,7 @@ function handleEngineLine(line, resolveInit) {
     if (current && score && pvIndex <= current.multipv) {
       multipvLines.set(pvIndex, { uci: pvMatch[1], score });
       const now = Date.now();
-      if (now - lastLiveAt >= 333) {
+      if (now - lastLiveAt >= (current.liveMs || 333)) {
         lastLiveAt = now;
         const lines = [];
         for (let i = 1; i <= current.multipv; i++) {
@@ -271,6 +271,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       movetime: Math.min(20000, Math.max(1, msg.movetime | 0 || 600)),
       multipv: Math.min(7, Math.max(1, msg.multipv | 0 || 1)),
       skill: Math.min(20, Math.max(0, msg.skill == null ? 20 : msg.skill | 0)),
+      liveMs: Math.min(2000, Math.max(100, msg.liveMs | 0 || 333)),
       tabId: msg.tabId | 0 || undefined
     };
     const stale = waiters.get(req.fen);

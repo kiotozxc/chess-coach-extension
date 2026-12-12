@@ -23,6 +23,6 @@
     } catch (e) {}
   }
 
-  setInterval(tick, 150);
+  setInterval(tick, 50);
   tick();
 })();

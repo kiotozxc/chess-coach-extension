@@ -8,6 +8,8 @@ const DEFAULTS = {
   showDelaySec: 0,
   autoMove: false,
   autoMoveDelayMs: 300,
+  liveUpdateMs: 333,
+  arrowHoldMs: 1000,
   bestColor: '#81b64c',
   altColor: '#f7c631',
   otherColor: '#95918c',
@@ -92,6 +94,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (settings.enabled && isBotGame()) {
         tryAutoMove(msg.lines, msg.fen);
         if (!(settings.showDelaySec | 0)) {
+          const hold = Math.max(0, settings.arrowHoldMs | 0);
+          const key = msg.lines.map((l) => l.uci).join(',');
+          if (hold && key !== shownArrowKey && Date.now() < holdUntil) {
+            return false;
+          }
           lastRenderedFen = msg.fen;
           renderResult(msg.lines, msg.fen);
         }
@@ -356,7 +363,7 @@ let lastAnalyzedFen = null;
 
 function scheduleAnalysis() {
   clearTimeout(analysisTimer);
-  analysisTimer = setTimeout(requestAnalysis, 120);
+  analysisTimer = setTimeout(requestAnalysis, 40);
 }
 
 let warmedUp = false;
@@ -393,7 +400,8 @@ function requestAnalysis() {
     fen,
     movetime: settings.movetimeMs,
     multipv: settings.arrowCount,
-    skill: settings.skill
+    skill: settings.skill,
+    liveMs: settings.liveUpdateMs
   })
     .then((res) => {
       if (!res || res.error) {
@@ -642,6 +650,8 @@ let gArrows = null;
 let gBadges = null;
 let arrowsKey = '';
 let badgeEls = [];
+let shownArrowKey = '';
+let holdUntil = 0;
 
 function arrowStyle(line, i, width) {
   const isBest = i === 0;
@@ -761,6 +771,12 @@ function renderResult(lines, fen) {
   }
   updateBadges(items);
 
+  const key = lines.map((l) => l.uci).join(',');
+  if (key !== shownArrowKey) {
+    holdUntil = Date.now() + Math.max(0, settings.arrowHoldMs | 0);
+    shownArrowKey = key;
+  }
+
   if (settings.showEval) updateEvalBar(lines[0].score, fen, flipped);
   updateBadge();
 }
@@ -799,6 +815,8 @@ function clearArrows() {
   gBadges = null;
   badgeEls = [];
   arrowsKey = '';
+  shownArrowKey = '';
+  holdUntil = 0;
 }
 
 function updateBadge() {
