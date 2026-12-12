@@ -586,7 +586,7 @@ function squareToXY(sq, flipped) {
   return { x: (file + 0.5) * 12.5, y: (7 - rank + 0.5) * 12.5 };
 }
 
-function drawArrow(g, from, to, color, width, opacity, flipped, isBest, score) {
+function drawArrow(g, from, to, color, width, opacity, flipped, isBest) {
   const a = squareToXY(from, flipped);
   const b = squareToXY(to, flipped);
   const dx = b.x - a.x;
@@ -626,37 +626,6 @@ function drawArrow(g, from, to, color, width, opacity, flipped, isBest, score) {
   head.setAttribute('fill', color);
   head.setAttribute('opacity', opacity);
   g.appendChild(head);
-
-  if (score) {
-    const mx = a.x + (b.x - a.x) * 0.5;
-    const my = a.y + (b.y - a.y) * 0.5;
-    const txt = scoreText(score);
-    const bh = width * 3;
-    const fs = bh * 0.58;
-    const bw = Math.max(bh * 1.4, txt.length * fs * 0.62 + bh * 0.5);
-    const badge = document.createElementNS(SVG_NS, 'g');
-    const rect = document.createElementNS(SVG_NS, 'rect');
-    rect.setAttribute('x', (mx - bw / 2).toFixed(2));
-    rect.setAttribute('y', (my - bh / 2).toFixed(2));
-    rect.setAttribute('width', bw.toFixed(2));
-    rect.setAttribute('height', bh.toFixed(2));
-    rect.setAttribute('rx', (bh / 2).toFixed(2));
-    rect.setAttribute('fill', 'rgba(20, 20, 20, 0.85)');
-    rect.setAttribute('stroke', color);
-    rect.setAttribute('stroke-width', Math.max(0.5, width * 0.3).toFixed(2));
-    badge.appendChild(rect);
-    const label = document.createElementNS(SVG_NS, 'text');
-    label.setAttribute('x', mx.toFixed(2));
-    label.setAttribute('y', (my + fs * 0.36).toFixed(2));
-    label.setAttribute('text-anchor', 'middle');
-    label.setAttribute('font-size', fs.toFixed(2));
-    label.setAttribute('font-family', 'Segoe UI, sans-serif');
-    label.setAttribute('font-weight', '700');
-    label.setAttribute('fill', color);
-    label.textContent = txt;
-    badge.appendChild(label);
-    g.appendChild(badge);
-  }
 }
 
 function scoreText(score) {
@@ -669,31 +638,128 @@ function scoreText(score) {
   return score.value >= 0 ? '+' + v : v;
 }
 
+let gArrows = null;
+let gBadges = null;
+let arrowsKey = '';
+let badgeEls = [];
+
+function arrowStyle(line, i, width) {
+  const isBest = i === 0;
+  const color = isBest
+    ? settings.bestColor
+    : (i === 1 ? settings.altColor : (settings.otherColor || settings.altColor));
+  const w = isBest
+    ? width * 1.1
+    : Math.max(0.6, width * (1 - 0.08 * i));
+  const op = Math.max(0.4, (settings.opacity / 100) * (isBest ? 1 : 0.9 - 0.07 * i));
+  return { isBest, color, w, op };
+}
+
+function lineCenter(uci, flipped) {
+  const a = squareToXY(uci.slice(0, 2), flipped);
+  const b = squareToXY(uci.slice(2, 4), flipped);
+  return { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+}
+
+function ensureArrowGroups() {
+  if (gArrows && gArrows.isConnected && gBadges && gBadges.isConnected) return;
+  svgEl.innerHTML = '';
+  gArrows = document.createElementNS(SVG_NS, 'g');
+  gBadges = document.createElementNS(SVG_NS, 'g');
+  svgEl.appendChild(gArrows);
+  svgEl.appendChild(gBadges);
+  arrowsKey = '';
+  badgeEls = [];
+}
+
+function updateBadges(metas) {
+  if (!gBadges) return;
+  while (badgeEls.length > metas.length) {
+    const b = badgeEls.pop();
+    if (b) b.g.remove();
+  }
+  metas.forEach((meta, idx) => {
+    if (!meta || !meta.txt) {
+      if (badgeEls[idx]) {
+        badgeEls[idx].g.remove();
+        badgeEls[idx] = undefined;
+      }
+      return;
+    }
+    let b = badgeEls[idx];
+    if (!b) {
+      const g = document.createElementNS(SVG_NS, 'g');
+      const rect = document.createElementNS(SVG_NS, 'rect');
+      const label = document.createElementNS(SVG_NS, 'text');
+      label.setAttribute('text-anchor', 'middle');
+      label.setAttribute('font-family', 'Segoe UI, sans-serif');
+      label.setAttribute('font-weight', '700');
+      g.appendChild(rect);
+      g.appendChild(label);
+      gBadges.appendChild(g);
+      b = { g, rect, label };
+      badgeEls[idx] = b;
+    }
+    const bh = meta.w * 3;
+    const fs = bh * 0.58;
+    const bw = Math.max(bh * 1.4, meta.txt.length * fs * 0.62 + bh * 0.5);
+    b.rect.setAttribute('x', (meta.mx - bw / 2).toFixed(2));
+    b.rect.setAttribute('y', (meta.my - bh / 2).toFixed(2));
+    b.rect.setAttribute('width', bw.toFixed(2));
+    b.rect.setAttribute('height', bh.toFixed(2));
+    b.rect.setAttribute('rx', (bh / 2).toFixed(2));
+    b.rect.setAttribute('fill', 'rgba(20, 20, 20, 0.85)');
+    b.rect.setAttribute('stroke', meta.color);
+    b.rect.setAttribute('stroke-width', Math.max(0.5, meta.w * 0.3).toFixed(2));
+    b.label.setAttribute('x', meta.mx.toFixed(2));
+    b.label.setAttribute('y', (meta.my + fs * 0.36).toFixed(2));
+    b.label.setAttribute('font-size', fs.toFixed(2));
+    b.label.setAttribute('fill', meta.color);
+    if (b.label.textContent !== meta.txt) b.label.textContent = meta.txt;
+  });
+}
+
 function renderResult(lines, fen) {
   const boardEl = ensureOverlay();
   if (!boardEl || !svgEl) return;
-  clearArrows();
+  ensureArrowGroups();
 
   if (!lines.length) {
+    if (gArrows.childNodes.length) gArrows.innerHTML = '';
+    if (gBadges.childNodes.length) gBadges.innerHTML = '';
+    badgeEls = [];
+    arrowsKey = '';
     updateBadge();
     return;
   }
   const flipped = isFlipped(boardEl);
   const width = Math.max(0.5, settings.thickness * 0.5);
-  const g = document.createElementNS(SVG_NS, 'g');
   const ordered = lines.map((line, i) => ({ line, i })).sort((a, b) => (b.i === 0) - (a.i === 0));
-  ordered.forEach(({ line, i }) => {
-    const isBest = i === 0;
-    const color = isBest
-      ? settings.bestColor
-      : (i === 1 ? settings.altColor : (settings.otherColor || settings.altColor));
-    const w = isBest
-      ? width * 1.1
-      : Math.max(0.6, width * (1 - 0.08 * i));
-    const op = Math.max(0.4, (settings.opacity / 100) * (isBest ? 1 : 0.9 - 0.07 * i));
-    drawArrow(g, line.uci.slice(0, 2), line.uci.slice(2, 4), color, w, op.toFixed(2), flipped, isBest, line.score);
+
+  const items = ordered.map(({ line, i }) => {
+    const st = arrowStyle(line, i, width);
+    const { mx, my } = lineCenter(line.uci, flipped);
+    return {
+      line,
+      i,
+      ...st,
+      mx,
+      my,
+      txt: line.score ? scoreText(line.score) : ''
+    };
   });
-  svgEl.appendChild(g);
+
+  const newKey = items
+    .map((it) => it.line.uci + ':' + it.color + ':' + it.w.toFixed(2) + ':' + it.op.toFixed(2) + ':' + (flipped ? 1 : 0))
+    .join('|');
+  if (newKey !== arrowsKey) {
+    gArrows.innerHTML = '';
+    items.forEach((it) => {
+      drawArrow(gArrows, it.line.uci.slice(0, 2), it.line.uci.slice(2, 4), it.color, it.w, it.op.toFixed(2), flipped, it.isBest);
+    });
+    arrowsKey = newKey;
+  }
+  updateBadges(items);
 
   if (settings.showEval) updateEvalBar(lines[0].score, fen, flipped);
   updateBadge();
@@ -728,7 +794,11 @@ function updateEvalBar(score, fen, flipped) {
 function clearArrows() {
   clearTimeout(renderTimer);
   renderTimer = null;
-  if (svgEl) while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
+  if (svgEl) svgEl.innerHTML = '';
+  gArrows = null;
+  gBadges = null;
+  badgeEls = [];
+  arrowsKey = '';
 }
 
 function updateBadge() {
