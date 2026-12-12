@@ -22,6 +22,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (key in DEFAULTS) settings[key] = newValue;
   }
   clearArrows();
+  lastRequestedFen = null;
   if (boardState) scheduleAnalysis();
 });
 
@@ -29,13 +30,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
 /* Доступ только к партиям против ботов                                */
 /* ------------------------------------------------------------------ */
 
-const BOT_URL_RE = /^\/play\/computer(\/|$)/;
-const COMPETITIVE_RE = /^\/(game|live|daily)\//;
+const BOT_URL_RE = /^\/(play|game)\/computer(\/|$)/;
 
 function isBotGame() {
-  const path = location.pathname;
-  if (COMPETITIVE_RE.test(path)) return false;
-  return BOT_URL_RE.test(path);
+  return BOT_URL_RE.test(location.pathname);
 }
 
 /* ------------------------------------------------------------------ */
@@ -304,6 +302,7 @@ function buildFen() {
 
 let analysisTimer = null;
 let lastAnalyzedFen = null;
+let lastRequestedFen = null;
 
 function scheduleAnalysis() {
   clearTimeout(analysisTimer);
@@ -331,7 +330,11 @@ function requestAnalysis() {
     clearArrows();
     return;
   }
+  if (fen === lastRequestedFen && lastAnalyzedFen === fen) {
+    return;
+  }
   lastAnalyzedFen = fen;
+  lastRequestedFen = fen;
   updateBadge();
   dlog('анализ: ' + fen);
   chrome.runtime
@@ -344,6 +347,7 @@ function requestAnalysis() {
     .then((res) => {
       if (!res || res.error) {
         dlog('ошибка движка: ' + (res && res.error ? res.error : 'нет ответа'));
+        lastRequestedFen = null;
         return;
       }
       if (res.superseded) {
@@ -563,10 +567,6 @@ function ensureWatching() {
   ensureInjector();
   observeBoard(boardEl);
 }
-
-window.addEventListener('resize', () => {
-  if (lastAnalyzedFen) scheduleAnalysis();
-});
 
 setInterval(() => {
   ensureWatching();
