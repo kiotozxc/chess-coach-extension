@@ -121,7 +121,7 @@ function handleEngineLine(line, resolveInit) {
     if (current && score && pvIndex <= current.multipv) {
       multipvLines.set(pvIndex, { uci: pvMatch[1], score });
       const now = Date.now();
-      if (now - lastLiveAt >= 500) {
+      if (now - lastLiveAt >= 333) {
         lastLiveAt = now;
         const lines = [];
         for (let i = 1; i <= current.multipv; i++) {

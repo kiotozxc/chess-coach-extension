@@ -34,10 +34,22 @@ function safeSend(msg) {
 chrome.storage.sync.get(DEFAULTS).then((s) => {
   settings = { ...DEFAULTS, ...s };
 });
+const VISUAL_KEYS = ['thickness', 'opacity', 'bestColor', 'altColor', 'showEval'];
+let lastLines = null;
+let lastLinesFen = null;
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'sync' || !extValid()) return;
-  for (const [key, { newValue }] of Object.entries(changes)) {
-    if (key in DEFAULTS) settings[key] = newValue;
+  const changed = Object.keys(changes).filter((key) => key in DEFAULTS);
+  for (const key of changed) {
+    settings[key] = changes[key].newValue;
+  }
+  const visualOnly = changed.length > 0 && changed.every((key) => VISUAL_KEYS.includes(key));
+  const curFen = pageFenFresh() ? pageFen.fen : null;
+  const cacheFresh = lastLines && lastLinesFen && (curFen ? curFen === lastLinesFen : lastLinesFen === lastAnalyzedFen);
+  if (visualOnly && cacheFresh && settings.enabled && isBotGame()) {
+    renderResult(lastLines, lastLinesFen);
+    return;
   }
   clearArrows();
   lastRequestedFen = null;
@@ -76,6 +88,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       msg.lines.length
     ) {
       lastRenderedFen = msg.fen;
+      lastLines = msg.lines;
+      lastLinesFen = msg.fen;
       renderResult(msg.lines, msg.fen);
     }
     return false;
@@ -395,6 +409,8 @@ function requestAnalysis() {
       }
       dlog('результат: ' + res.lines.length + ' ход(ов)');
       lastRenderedFen = res.fen;
+      lastLines = res.lines;
+      lastLinesFen = res.fen;
       scheduleRender(res.lines, res.fen);
     })
     .catch((err) => dlog('ошибка отправки: ' + err.message));
@@ -565,7 +581,7 @@ function scoreText(score) {
     const m = score.value;
     return (m > 0 ? 'M' + m : '-M' + Math.abs(m));
   }
-  const v = (score.value / 100).toFixed(1);
+  const v = (score.value / 100).toFixed(2);
   return score.value >= 0 ? '+' + v : v;
 }
 
