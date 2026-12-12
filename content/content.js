@@ -389,6 +389,10 @@ function requestAnalysis() {
         dlog('ответ опоздал: позиция уже изменилась');
         return;
       }
+      if (!settings.enabled || !isBotGame()) {
+        dlog('ответ проигнорирован: тренер выключен');
+        return;
+      }
       dlog('результат: ' + res.lines.length + ' ход(ов)');
       lastRenderedFen = res.fen;
       scheduleRender(res.lines, res.fen);
@@ -527,25 +531,28 @@ function drawArrow(g, from, to, color, width, opacity, flipped, isBest, score) {
     const mx = a.x + (b.x - a.x) * 0.5;
     const my = a.y + (b.y - a.y) * 0.5;
     const txt = scoreText(score);
-    const bw = Math.max(9, txt.length * 2.6 + 4);
-    const bh = 6.4;
+    const bh = width * 3;
+    const fs = bh * 0.58;
+    const bw = Math.max(bh * 1.4, txt.length * fs * 0.62 + bh * 0.5);
     const badge = document.createElementNS(SVG_NS, 'g');
     const rect = document.createElementNS(SVG_NS, 'rect');
     rect.setAttribute('x', (mx - bw / 2).toFixed(2));
     rect.setAttribute('y', (my - bh / 2).toFixed(2));
     rect.setAttribute('width', bw.toFixed(2));
-    rect.setAttribute('height', bh);
-    rect.setAttribute('rx', 3);
-    rect.setAttribute('fill', 'rgba(20, 20, 20, 0.82)');
+    rect.setAttribute('height', bh.toFixed(2));
+    rect.setAttribute('rx', (bh / 2).toFixed(2));
+    rect.setAttribute('fill', 'rgba(20, 20, 20, 0.85)');
+    rect.setAttribute('stroke', color);
+    rect.setAttribute('stroke-width', Math.max(0.5, width * 0.3).toFixed(2));
     badge.appendChild(rect);
     const label = document.createElementNS(SVG_NS, 'text');
     label.setAttribute('x', mx.toFixed(2));
-    label.setAttribute('y', (my + 1.7).toFixed(2));
+    label.setAttribute('y', (my + fs * 0.36).toFixed(2));
     label.setAttribute('text-anchor', 'middle');
-    label.setAttribute('font-size', '4.4');
+    label.setAttribute('font-size', fs.toFixed(2));
     label.setAttribute('font-family', 'Segoe UI, sans-serif');
     label.setAttribute('font-weight', '700');
-    label.setAttribute('fill', isBest ? '#ffffff' : '#d8d6d3');
+    label.setAttribute('fill', color);
     label.textContent = txt;
     badge.appendChild(label);
     g.appendChild(badge);
@@ -626,6 +633,9 @@ function updateBadge() {
   badgeEl.classList.toggle('on', on);
   badgeEl.textContent = on ? 'Coach: боты' : 'Coach: off';
   badgeEl.style.display = bot ? '' : 'none';
+  if (barEl) {
+    barEl.style.display = (on && settings.showEval) ? '' : 'none';
+  }
 }
 
 /* ------------------------------------------------------------------ */
