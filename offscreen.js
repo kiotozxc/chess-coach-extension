@@ -17,6 +17,7 @@ let safetyTimer = null;
 let multipvLines = new Map();
 let currentMultiPv = 1;
 let currentSkill = null;
+let lastLiveAt = 0;
 const waiters = new Map();
 
 const engLog = [];
@@ -119,6 +120,18 @@ function handleEngineLine(line, resolveInit) {
     }
     if (current && score && pvIndex <= current.multipv) {
       multipvLines.set(pvIndex, { uci: pvMatch[1], score });
+      const now = Date.now();
+      if (now - lastLiveAt >= 500) {
+        lastLiveAt = now;
+        const lines = [];
+        for (let i = 1; i <= current.multipv; i++) {
+          const l = multipvLines.get(i);
+          if (l) lines.push(l);
+        }
+        if (lines.length) {
+          chrome.runtime.sendMessage({ type: 'coach-live', fen: current.fen, lines }).catch(() => {});
+        }
+      }
     }
     return;
   }
@@ -157,6 +170,7 @@ function startAnalysis(req) {
   current = req;
   multipvLines = new Map();
   analyzing = true;
+  lastLiveAt = 0;
   const movetime = Math.max(50, req.movetime | 0);
   if (req.multipv !== currentMultiPv) {
     currentMultiPv = req.multipv;

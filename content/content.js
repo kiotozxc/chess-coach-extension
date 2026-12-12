@@ -41,7 +41,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   clearArrows();
   lastRequestedFen = null;
-  if (boardState) scheduleAnalysis();
+  if (boardState || pageFenFresh()) scheduleAnalysis();
 });
 
 /* ------------------------------------------------------------------ */
@@ -66,6 +66,20 @@ function dlog(msg) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'coach-live') {
+    if (
+      settings.enabled &&
+      isBotGame() &&
+      !(settings.showDelaySec | 0) &&
+      msg.fen === lastAnalyzedFen &&
+      Array.isArray(msg.lines) &&
+      msg.lines.length
+    ) {
+      lastRenderedFen = msg.fen;
+      renderResult(msg.lines, msg.fen);
+    }
+    return false;
+  }
   if (msg && msg.type === 'coach-debug') {
     sendResponse({
       url: location.href,
@@ -376,23 +390,24 @@ function requestAnalysis() {
         return;
       }
       dlog('результат: ' + res.lines.length + ' ход(ов)');
-      scheduleRender(res.lines);
+      lastRenderedFen = res.fen;
+      scheduleRender(res.lines, res.fen);
     })
     .catch((err) => dlog('ошибка отправки: ' + err.message));
   maybeWarmup();
 }
 
-function scheduleRender(lines) {
+function scheduleRender(lines, fen) {
   clearTimeout(renderTimer);
   const delay = Math.max(0, (settings.showDelaySec | 0) * 1000);
   if (!delay) {
-    renderResult(lines);
+    renderResult(lines, fen);
     return;
   }
   dlog('показ стрелок через ' + Math.round(delay / 1000) + ' с');
   renderTimer = setTimeout(() => {
     renderTimer = null;
-    renderResult(lines);
+    renderResult(lines, fen);
   }, delay);
 }
 
@@ -403,7 +418,10 @@ function scheduleRender(lines) {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let svgEl = null;
 let badgeEl = null;
-let evalEl = null;
+let barEl = null;
+let barWhiteEl = null;
+let barTextEl = null;
+let lastRenderedFen = null;
 
 function findBoardEl() {
   return document.querySelector('wc-chess-board') || document.querySelector('div.board');
@@ -431,14 +449,20 @@ function ensureOverlay() {
   badgeEl.textContent = 'Coach';
   boardEl.appendChild(badgeEl);
 
-  evalEl = document.createElement('div');
-  evalEl.className = 'coach-eval';
-  boardEl.appendChild(evalEl);
+  barEl = document.createElement('div');
+  barEl.className = 'coach-bar';
+  barWhiteEl = document.createElement('div');
+  barWhiteEl.className = 'coach-bar-white';
+  barTextEl = document.createElement('div');
+  barTextEl.className = 'coach-bar-text';
+  barEl.appendChild(barWhiteEl);
+  barEl.appendChild(barTextEl);
+  boardEl.appendChild(barEl);
 
   overlayEls.clear();
   overlayEls.add(svgEl);
   overlayEls.add(badgeEl);
-  overlayEls.add(evalEl);
+  overlayEls.add(barEl);
 
   return boardEl;
 }
@@ -458,7 +482,7 @@ function squareToXY(sq, flipped) {
   return { x: (file + 0.5) * 12.5, y: (7 - rank + 0.5) * 12.5 };
 }
 
-function drawArrow(g, from, to, color, width, opacity, flipped, isBest) {
+function drawArrow(g, from, to, color, width, opacity, flipped, isBest, score) {
   const a = squareToXY(from, flipped);
   const b = squareToXY(to, flipped);
   const dx = b.x - a.x;
@@ -498,6 +522,34 @@ function drawArrow(g, from, to, color, width, opacity, flipped, isBest) {
   head.setAttribute('fill', color);
   head.setAttribute('opacity', opacity);
   g.appendChild(head);
+
+  if (score) {
+    const mx = a.x + (b.x - a.x) * 0.5;
+    const my = a.y + (b.y - a.y) * 0.5;
+    const txt = scoreText(score);
+    const bw = Math.max(9, txt.length * 2.6 + 4);
+    const bh = 6.4;
+    const badge = document.createElementNS(SVG_NS, 'g');
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', (mx - bw / 2).toFixed(2));
+    rect.setAttribute('y', (my - bh / 2).toFixed(2));
+    rect.setAttribute('width', bw.toFixed(2));
+    rect.setAttribute('height', bh);
+    rect.setAttribute('rx', 3);
+    rect.setAttribute('fill', 'rgba(20, 20, 20, 0.82)');
+    badge.appendChild(rect);
+    const label = document.createElementNS(SVG_NS, 'text');
+    label.setAttribute('x', mx.toFixed(2));
+    label.setAttribute('y', (my + 1.7).toFixed(2));
+    label.setAttribute('text-anchor', 'middle');
+    label.setAttribute('font-size', '4.4');
+    label.setAttribute('font-family', 'Segoe UI, sans-serif');
+    label.setAttribute('font-weight', '700');
+    label.setAttribute('fill', isBest ? '#ffffff' : '#d8d6d3');
+    label.textContent = txt;
+    badge.appendChild(label);
+    g.appendChild(badge);
+  }
 }
 
 function scoreText(score) {
@@ -510,7 +562,7 @@ function scoreText(score) {
   return score.value >= 0 ? '+' + v : v;
 }
 
-function renderResult(lines) {
+function renderResult(lines, fen) {
   const boardEl = ensureOverlay();
   if (!boardEl || !svgEl) return;
   clearArrows();
@@ -525,26 +577,46 @@ function renderResult(lines) {
   lines.forEach((line, i) => {
     const isBest = i === 0;
     const color = isBest ? settings.bestColor : settings.altColor;
-    const opacity = Math.max(0.25, (settings.opacity / 100) * (isBest ? 1 : 0.75 - 0.15 * i));
-    drawArrow(g, line.uci.slice(0, 2), line.uci.slice(2, 4), color, width, opacity.toFixed(2), flipped, isBest);
+    const w = isBest ? width : Math.max(0.6, width * (1 - 0.08 * i));
+    const op = Math.max(0.4, (settings.opacity / 100) * (isBest ? 1 : 0.9 - 0.07 * i));
+    drawArrow(g, line.uci.slice(0, 2), line.uci.slice(2, 4), color, w, op.toFixed(2), flipped, isBest, line.score);
   });
   svgEl.appendChild(g);
 
-  if (settings.showEval && lines[0].score) {
-    evalEl.textContent = scoreText(lines[0].score);
-    evalEl.classList.add('visible');
-  }
+  if (settings.showEval) updateEvalBar(lines[0].score, fen, flipped);
   updateBadge();
+}
+
+function updateEvalBar(score, fen, flipped) {
+  if (!barEl) return;
+  if (!score) {
+    barTextEl.textContent = '';
+    return;
+  }
+  const turn = (fen && fen.split(' ')[1] === 'b') ? 'b' : 'w';
+  let whiteScore;
+  if (score.type === 'mate') {
+    whiteScore = { type: 'mate', value: turn === 'w' ? score.value : -score.value };
+  } else {
+    whiteScore = { type: 'cp', value: turn === 'w' ? score.value : -score.value };
+  }
+  let pct;
+  if (whiteScore.type === 'mate') {
+    pct = whiteScore.value > 0 ? 100 : 0;
+    barTextEl.textContent = '#' + Math.abs(whiteScore.value || 0);
+  } else {
+    const cp = Math.max(-1000, Math.min(1000, whiteScore.value));
+    pct = 100 / (1 + Math.exp(-cp / 400));
+    barTextEl.textContent = scoreText(whiteScore);
+  }
+  barWhiteEl.style.height = pct.toFixed(1) + '%';
+  barEl.classList.toggle('flipped', !!flipped);
 }
 
 function clearArrows() {
   clearTimeout(renderTimer);
   renderTimer = null;
   if (svgEl) while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
-  if (evalEl) {
-    evalEl.textContent = '';
-    evalEl.classList.remove('visible');
-  }
 }
 
 function updateBadge() {
@@ -609,6 +681,15 @@ setInterval(() => {
   if (!extValid()) return;
   ensureWatching();
   ensureInjector();
+  if (
+    settings.enabled &&
+    isBotGame() &&
+    pageFenFresh() &&
+    lastRenderedFen !== pageFen.fen &&
+    !renderTimer
+  ) {
+    scheduleAnalysis();
+  }
 }, 1500);
 ensureWatching();
 updateBadge();

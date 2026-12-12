@@ -13,6 +13,14 @@
       color: #e8e6e3;
     }
     h1 { font-size: 15px; margin: 0 0 4px; color: #81b64c; }
+    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+    .head h1 { margin: 0; }
+    .pin {
+      border: none; cursor: pointer; width: 26px; height: 26px;
+      border-radius: 6px; background: #4b4845; color: #e8e6e3;
+      font-size: 13px; line-height: 1; flex: none;
+    }
+    .pin:hover { background: #81b64c; }
     .sub { color: #9b9a97; font-size: 11px; margin-bottom: 12px; }
     .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; }
     .row label { flex: 1; }
@@ -58,7 +66,10 @@
   </style>
 </head>
 <body>
-  <h1>♟ Chess Coach</h1>
+  <div class="head">
+    <h1>♟ Chess Coach</h1>
+    <button class="pin" id="openWindow" title="Открыть настройки в отдельном окне">📌</button>
+  </div>
   <div class="sub">Лучшие ходы стрелками — только против ботов chess.com</div>
 
   <div class="row">

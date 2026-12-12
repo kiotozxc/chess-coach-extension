@@ -69,6 +69,15 @@ $('openDiag').addEventListener('click', () => {
   });
 });
 
+$('openWindow').addEventListener('click', () => {
+  chrome.windows.create({
+    url: chrome.runtime.getURL('popup.html'),
+    type: 'popup',
+    width: 340,
+    height: 780
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /* Диагностика                                                         */
 /* ------------------------------------------------------------------ */
