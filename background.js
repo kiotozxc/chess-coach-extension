@@ -31,7 +31,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg && (msg.type === 'coach-analyze' || msg.type === 'coach-status' || msg.type === 'coach-warmup')) {
     ensureOffscreen()
-      .then(() => chrome.runtime.sendMessage(msg))
+      .then(() => chrome.runtime.sendMessage({ ...msg, from: 'background' }))
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ error: String(err && err.message || err) }));
     return true;

@@ -385,6 +385,10 @@ function ensureOverlay() {
   if (!boardEl) return null;
   if (svgEl && svgEl.isConnected && boardEl.contains(svgEl)) return boardEl;
 
+  if (getComputedStyle(boardEl).position === 'static') {
+    boardEl.style.position = 'relative';
+  }
+
   svgEl = document.createElementNS(SVG_NS, 'svg');
   svgEl.setAttribute('class', 'coach-arrows');
   svgEl.setAttribute('viewBox', '0 0 100 100');

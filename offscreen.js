@@ -194,6 +194,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === 'coach-analyze') {
+    if (msg.from !== 'background') return false;
     const req = {
       fen: msg.fen,
       movetime: Math.min(5000, Math.max(50, msg.movetime | 0 || 600)),
