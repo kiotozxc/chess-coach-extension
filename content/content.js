@@ -39,6 +39,33 @@ function isBotGame() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Диагностика                                                         */
+/* ------------------------------------------------------------------ */
+
+const debugLog = [];
+
+function dlog(msg) {
+  debugLog.push({ t: new Date().toTimeString().slice(0, 8), msg });
+  if (debugLog.length > 40) debugLog.shift();
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'coach-debug') {
+    sendResponse({
+      url: location.href,
+      botGame: isBotGame(),
+      boardFound: !!findBoardEl(),
+      pieces: boardState ? boardState.pieces.size : 0,
+      fen: lastAnalyzedFen,
+      enabled: settings.enabled,
+      log: debugLog.slice(-20)
+    });
+    return false;
+  }
+  return false;
+});
+
+/* ------------------------------------------------------------------ */
 /* Отслеживание состояния доски                                        */
 /* ------------------------------------------------------------------ */
 
@@ -147,6 +174,8 @@ function updateBoardState() {
 
   if (!boardState) {
     boardState = newBoardState(pieces);
+    dlog('доска найдена: ' + pieces.size + ' фигур');
+    maybeWarmup();
     scheduleAnalysis();
     return;
   }
@@ -158,6 +187,7 @@ function updateBoardState() {
   boardState.pieces = pieces;
 
   if (move) {
+    dlog('ход ' + move.from + '-' + move.to + ' (' + move.pc.c + move.pc.p + ')');
     boardState.lastMove = move;
     refreshRightsByPresence(boardState);
   } else {
@@ -232,6 +262,15 @@ function scheduleAnalysis() {
   analysisTimer = setTimeout(requestAnalysis, 120);
 }
 
+let warmedUp = false;
+
+function maybeWarmup() {
+  if (warmedUp || !settings.enabled || !isBotGame() || !boardState) return;
+  warmedUp = true;
+  dlog('прогрев движка…');
+  chrome.runtime.sendMessage({ type: 'coach-warmup' }).catch(() => {});
+}
+
 function requestAnalysis() {
   if (!settings.enabled || !isBotGame()) {
     clearArrows();
@@ -240,11 +279,13 @@ function requestAnalysis() {
   }
   const fen = buildFen();
   if (!fen || !boardState) {
+    dlog('анализ пропущен: не удалось собрать FEN');
     clearArrows();
     return;
   }
   lastAnalyzedFen = fen;
   updateBadge();
+  dlog('анализ: ' + fen);
   chrome.runtime
     .sendMessage({
       type: 'coach-analyze',
@@ -254,13 +295,16 @@ function requestAnalysis() {
     })
     .then((res) => {
       if (!res || res.error) {
-        if (res && res.error) console.warn('[Coach] движок:', res.error);
+        dlog('ошибка движка: ' + (res && res.error ? res.error : 'нет ответа'));
         return;
       }
+      if (res.superseded) return;
       if (res.fen !== lastAnalyzedFen) return;
+      dlog('результат: ' + res.lines.length + ' ход(ов)');
       renderResult(res.lines);
     })
-    .catch(() => {});
+    .catch((err) => dlog('ошибка отправки: ' + err.message));
+  maybeWarmup();
 }
 
 /* ------------------------------------------------------------------ */

@@ -39,6 +39,22 @@
     }
     .note b { color: #81b64c; }
     .status { margin-top: 8px; font-size: 11px; color: #9b9a97; }
+    .diag { margin-top: 12px; padding-top: 10px; border-top: 1px solid #3d3a37; }
+    .diag h2 { font-size: 12px; margin: 0 0 6px; color: #e8e6e3; }
+    .diag .line { font-size: 11px; color: #9b9a97; margin-bottom: 4px; word-break: break-all; }
+    .diag .line.ok { color: #81b64c; }
+    .diag .line.bad { color: #e06c5a; }
+    .diag button {
+      margin: 6px 0; padding: 6px 10px; width: 100%;
+      border: none; border-radius: 6px; cursor: pointer;
+      background: #4b4845; color: #e8e6e3; font-size: 12px;
+    }
+    .diag button:hover { background: #5a5754; }
+    .diag pre {
+      max-height: 110px; overflow-y: auto; margin: 4px 0 0;
+      padding: 6px; border-radius: 6px; background: #1c1b19;
+      font: 10px/1.5 monospace; color: #9b9a97; white-space: pre-wrap;
+    }
   </style>
 </head>
 <body>
@@ -97,7 +113,13 @@
     В онлайн-партиях, турнирах и любых играх против людей расширение полностью неактивно.
   </div>
 
-  <div class="status" id="engineStatus"></div>
+  <div class="diag">
+    <h2>Диагностика</h2>
+    <div class="line" id="diagPage">Страница: …</div>
+    <div class="line" id="diagEngine">Движок: …</div>
+    <button id="testEngine">Проверить движок (тестовый анализ)</button>
+    <pre id="diagLog"></pre>
+  </div>
 
   <script src="popup.js"></script>
 </body>

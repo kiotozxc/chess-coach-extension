@@ -1,11 +1,18 @@
 {
   "manifest_version": 3,
   "name": "Chess Coach — стрелки лучших ходов (только против ботов)",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Показывает лучшие ходы стрелками на chess.com. Работает ТОЛЬКО в партиях против компьютерных ботов (/play/computer) и никогда — в соревновательных играх.",
-  "permissions": ["storage", "offscreen"],
-  "host_permissions": ["https://www.chess.com/*"],
-  "background": { "service_worker": "background.js" },
+  "permissions": [
+    "storage",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "https://www.chess.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
@@ -15,15 +22,23 @@
   },
   "commands": {
     "toggle-coach": {
-      "suggested_key": { "default": "Alt+Shift+C" },
+      "suggested_key": {
+        "default": "Alt+Shift+C"
+      },
       "description": "Вкл/выкл тренера"
     }
   },
   "content_scripts": [
     {
-      "matches": ["https://www.chess.com/*"],
-      "js": ["content/content.js"],
-      "css": ["content/overlay.css"],
+      "matches": [
+        "https://www.chess.com/*"
+      ],
+      "js": [
+        "content/content.js"
+      ],
+      "css": [
+        "content/overlay.css"
+      ],
       "run_at": "document_idle"
     }
   ]

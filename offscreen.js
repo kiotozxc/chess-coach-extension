@@ -159,7 +159,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return false;
 
   if (msg.type === 'coach-status') {
+    spawnWorker().catch(() => {});
     sendResponse({ ready: engineReady, analyzing, error: lastError });
+    return false;
+  }
+
+  if (msg.type === 'coach-warmup') {
+    spawnWorker().catch(() => {});
+    sendResponse({ ok: true });
     return false;
   }
 
