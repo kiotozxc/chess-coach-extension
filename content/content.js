@@ -4,20 +4,38 @@ const DEFAULTS = {
   enabled: true,
   arrowCount: 1,
   movetimeMs: 600,
+  skill: 20,
+  showDelaySec: 0,
   bestColor: '#81b64c',
   altColor: '#f7c631',
-  thickness: 8,
+  thickness: 6,
   opacity: 90,
   showEval: true
 };
 
 let settings = { ...DEFAULTS };
 
+let lastRequestedFen = null;
+let renderTimer = null;
+
+function extValid() {
+  try {
+    return !!(chrome.runtime && chrome.runtime.id);
+  } catch (e) {
+    return false;
+  }
+}
+
+function safeSend(msg) {
+  if (!extValid()) return Promise.resolve(null);
+  return chrome.runtime.sendMessage(msg).catch(() => null);
+}
+
 chrome.storage.sync.get(DEFAULTS).then((s) => {
   settings = { ...DEFAULTS, ...s };
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'sync') return;
+  if (area !== 'sync' || !extValid()) return;
   for (const [key, { newValue }] of Object.entries(changes)) {
     if (key in DEFAULTS) settings[key] = newValue;
   }
@@ -107,7 +125,7 @@ function ensureInjector() {
     injectLogCount++;
     dlog('запрос инъекции в страницу…');
   }
-  chrome.runtime.sendMessage({ type: 'coach-inject' }).catch(() => {});
+  safeSend({ type: 'coach-inject' });
 }
 
 /* ------------------------------------------------------------------ */
@@ -302,7 +320,6 @@ function buildFen() {
 
 let analysisTimer = null;
 let lastAnalyzedFen = null;
-let lastRequestedFen = null;
 
 function scheduleAnalysis() {
   clearTimeout(analysisTimer);
@@ -315,7 +332,7 @@ function maybeWarmup() {
   if (warmedUp || !settings.enabled || !isBotGame() || !boardState) return;
   warmedUp = true;
   dlog('прогрев движка…');
-  chrome.runtime.sendMessage({ type: 'coach-warmup' }).catch(() => {});
+  safeSend({ type: 'coach-warmup' });
 }
 
 function requestAnalysis() {
@@ -337,13 +354,13 @@ function requestAnalysis() {
   lastRequestedFen = fen;
   updateBadge();
   dlog('анализ: ' + fen);
-  chrome.runtime
-    .sendMessage({
-      type: 'coach-analyze',
-      fen,
-      movetime: settings.movetimeMs,
-      multipv: settings.arrowCount
-    })
+  safeSend({
+    type: 'coach-analyze',
+    fen,
+    movetime: settings.movetimeMs,
+    multipv: settings.arrowCount,
+    skill: settings.skill
+  })
     .then((res) => {
       if (!res || res.error) {
         dlog('ошибка движка: ' + (res && res.error ? res.error : 'нет ответа'));
@@ -359,10 +376,24 @@ function requestAnalysis() {
         return;
       }
       dlog('результат: ' + res.lines.length + ' ход(ов)');
-      renderResult(res.lines);
+      scheduleRender(res.lines);
     })
     .catch((err) => dlog('ошибка отправки: ' + err.message));
   maybeWarmup();
+}
+
+function scheduleRender(lines) {
+  clearTimeout(renderTimer);
+  const delay = Math.max(0, (settings.showDelaySec | 0) * 1000);
+  if (!delay) {
+    renderResult(lines);
+    return;
+  }
+  dlog('показ стрелок через ' + Math.round(delay / 1000) + ' с');
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    renderResult(lines);
+  }, delay);
 }
 
 /* ------------------------------------------------------------------ */
@@ -489,7 +520,7 @@ function renderResult(lines) {
     return;
   }
   const flipped = isFlipped(boardEl);
-  const width = settings.thickness;
+  const width = Math.max(0.5, settings.thickness * 0.5);
   const g = document.createElementNS(SVG_NS, 'g');
   lines.forEach((line, i) => {
     const isBest = i === 0;
@@ -507,6 +538,8 @@ function renderResult(lines) {
 }
 
 function clearArrows() {
+  clearTimeout(renderTimer);
+  renderTimer = null;
   if (svgEl) while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
   if (evalEl) {
     evalEl.textContent = '';
@@ -573,6 +606,7 @@ function ensureWatching() {
 }
 
 setInterval(() => {
+  if (!extValid()) return;
   ensureWatching();
   ensureInjector();
 }, 1500);

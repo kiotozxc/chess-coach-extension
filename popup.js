@@ -4,9 +4,11 @@ const DEFAULTS = {
   enabled: true,
   arrowCount: 1,
   movetimeMs: 600,
+  skill: 20,
+  showDelaySec: 0,
   bestColor: '#81b64c',
   altColor: '#f7c631',
-  thickness: 8,
+  thickness: 6,
   opacity: 90,
   showEval: true
 };
@@ -17,7 +19,9 @@ async function load() {
   const s = { ...DEFAULTS, ...(await chrome.storage.sync.get(DEFAULTS)) };
   $('enabled').checked = s.enabled;
   $('arrowCount').value = String(s.arrowCount);
+  $('skill').value = s.skill;
   $('movetime').value = s.movetimeMs;
+  $('showDelaySec').value = s.showDelaySec;
   $('thickness').value = s.thickness;
   $('opacity').value = s.opacity;
   $('bestColor').value = s.bestColor;
@@ -27,7 +31,9 @@ async function load() {
 }
 
 function refreshLabels(s) {
+  $('skillVal').textContent = s.skill >= 20 ? '20 (макс)' : s.skill;
   $('movetimeVal').textContent = (s.movetimeMs / 1000).toFixed(1) + ' с';
+  $('showDelayVal').textContent = s.showDelaySec ? s.showDelaySec + ' с' : 'выкл';
   $('thicknessVal').textContent = s.thickness;
   $('opacityVal').textContent = s.opacity + '%';
 }
@@ -36,7 +42,9 @@ function save() {
   const s = {
     enabled: $('enabled').checked,
     arrowCount: parseInt($('arrowCount').value, 10),
+    skill: parseInt($('skill').value, 10),
     movetimeMs: parseInt($('movetime').value, 10),
+    showDelaySec: parseInt($('showDelaySec').value, 10),
     thickness: parseInt($('thickness').value, 10),
     opacity: parseInt($('opacity').value, 10),
     bestColor: $('bestColor').value,
@@ -47,10 +55,19 @@ function save() {
   chrome.storage.sync.set(s);
 }
 
-for (const id of ['enabled', 'arrowCount', 'movetime', 'thickness', 'opacity', 'bestColor', 'altColor', 'showEval']) {
+for (const id of ['enabled', 'arrowCount', 'skill', 'movetime', 'showDelaySec', 'thickness', 'opacity', 'bestColor', 'altColor', 'showEval']) {
   $(id).addEventListener('input', save);
   $(id).addEventListener('change', save);
 }
+
+$('openDiag').addEventListener('click', () => {
+  chrome.windows.create({
+    url: 'diag.html',
+    type: 'popup',
+    width: 480,
+    height: 620
+  });
+});
 
 /* ------------------------------------------------------------------ */
 /* Диагностика                                                         */

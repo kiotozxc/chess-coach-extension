@@ -16,6 +16,7 @@ let safetyTimer = null;
 
 let multipvLines = new Map();
 let currentMultiPv = 1;
+let currentSkill = null;
 const waiters = new Map();
 
 const engLog = [];
@@ -161,6 +162,10 @@ function startAnalysis(req) {
     currentMultiPv = req.multipv;
     post('setoption name MultiPV value ' + req.multipv);
   }
+  if (req.skill !== currentSkill) {
+    currentSkill = req.skill;
+    post('setoption name Skill Level value ' + req.skill);
+  }
   elog('go: ' + req.fen.split(' ').slice(0, 2).join(' ') + ' (' + movetime + 'мс)');
   post('position fen ' + req.fen);
   post('go movetime ' + movetime);
@@ -198,7 +203,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const req = {
       fen: msg.fen,
       movetime: Math.min(5000, Math.max(50, msg.movetime | 0 || 600)),
-      multipv: Math.min(3, Math.max(1, msg.multipv | 0 || 1))
+      multipv: Math.min(7, Math.max(1, msg.multipv | 0 || 1)),
+      skill: Math.min(20, Math.max(0, msg.skill == null ? 20 : msg.skill | 0))
     };
     const stale = waiters.get(req.fen);
     if (stale) stale({ fen: req.fen, lines: [], superseded: true });

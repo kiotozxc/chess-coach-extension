@@ -72,18 +72,34 @@
       <option value="1">1 (лучший)</option>
       <option value="2">2</option>
       <option value="3">3</option>
+      <option value="4">4</option>
+      <option value="5">5</option>
+      <option value="6">6</option>
+      <option value="7">7</option>
     </select>
   </div>
 
   <div class="row">
-    <label for="movetime">Сила/скорость</label>
-    <input type="range" id="movetime" min="200" max="2000" step="100">
+    <label for="skill">Сила движка</label>
+    <input type="range" id="skill" min="0" max="20" step="1">
+    <span class="value" id="skillVal"></span>
+  </div>
+
+  <div class="row">
+    <label for="movetime">Время на ход (скорость)</label>
+    <input type="range" id="movetime" min="200" max="3000" step="100">
     <span class="value" id="movetimeVal"></span>
   </div>
 
   <div class="row">
+    <label for="showDelaySec">Задержка показа</label>
+    <input type="range" id="showDelaySec" min="0" max="120" step="1">
+    <span class="value" id="showDelayVal"></span>
+  </div>
+
+  <div class="row">
     <label for="thickness">Толщина стрелок</label>
-    <input type="range" id="thickness" min="4" max="14" step="1">
+    <input type="range" id="thickness" min="1" max="12" step="1">
     <span class="value" id="thicknessVal"></span>
   </div>
 
@@ -109,7 +125,7 @@
   </div>
 
   <div class="note">
-    Стрелки появляются <b>только</b> на страницах <b>chess.com/play/computer</b> — в играх против ботов.
+    Стрелки появляются <b>только</b> на страницах <b>chess.com/play/computer</b> и <b>chess.com/game/computer/&lt;id&gt;</b> — в играх против ботов.
     В онлайн-партиях, турнирах и любых играх против людей расширение полностью неактивно.
   </div>
 
@@ -118,6 +134,7 @@
     <div class="line" id="diagPage">Страница: …</div>
     <div class="line" id="diagEngine">Движок: …</div>
     <button id="testEngine">Проверить движок (тестовый анализ)</button>
+    <button id="openDiag">Открыть логи в отдельном окне</button>
     <div class="line" style="margin-top:6px">Лог страницы:</div>
     <pre id="diagLog"></pre>
     <div class="line" style="margin-top:6px">Лог движка:</div>
