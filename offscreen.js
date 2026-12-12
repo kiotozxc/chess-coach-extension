@@ -251,6 +251,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     clearTimeout(idleTimer);
     idleTimer = null;
     deepenPaused = true;
+    if (analyzing) post('stop');
     if (pending) {
       const p = pending;
       pending = null;
@@ -287,8 +288,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             if (replaced) replaced({ fen: pending.fen, lines: [], superseded: true });
           }
           pending = req;
+          post('stop');
         } else {
-          startAnalysis(req);
+          startAnalysis({ ...req, movetime: Math.min(300, req.movetime) });
         }
       })
       .catch((err) => {
