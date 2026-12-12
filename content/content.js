@@ -6,8 +6,10 @@ const DEFAULTS = {
   movetimeMs: 600,
   skill: 20,
   showDelaySec: 0,
+  autoMove: false,
   bestColor: '#81b64c',
   altColor: '#f7c631',
+  otherColor: '#95918c',
   thickness: 6,
   opacity: 90,
   showEval: true
@@ -411,10 +413,78 @@ function requestAnalysis() {
       lastRenderedFen = res.fen;
       lastLines = res.lines;
       lastLinesFen = res.fen;
+      tryAutoMove(res.lines, res.fen);
       scheduleRender(res.lines, res.fen);
     })
     .catch((err) => dlog('ошибка отправки: ' + err.message));
   maybeWarmup();
+}
+
+let lastAutoMovedFen = null;
+
+function tryAutoMove(lines, fen) {
+  if (!settings.autoMove || !settings.enabled || !isBotGame()) return;
+  if (!lines || !lines.length) return;
+  if (!fen || fen === lastAutoMovedFen) return;
+  const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
+  const myColor = pageFenFresh() && pageFen.playingAs ? pageFen.playingAs : null;
+  if (myColor && turn !== myColor) return;
+  const uci = lines[0] && lines[0].uci;
+  if (!uci || uci.length < 4) return;
+  lastAutoMovedFen = fen;
+  dlog('автоход: ' + uci);
+  setTimeout(() => playMove(uci.slice(0, 2), uci.slice(2, 4), uci.slice(4, 5)), 150);
+}
+
+function playMove(from, to, promo) {
+  const boardEl = findBoardEl();
+  if (!boardEl) return;
+  const rect = boardEl.getBoundingClientRect();
+  if (rect.width < 100) return;
+  const sq = rect.width / 8;
+  const center = (s) => {
+    let file = s.charCodeAt(0) - 97;
+    let rank = parseInt(s[1], 10) - 1;
+    if (isFlipped(boardEl)) {
+      file = 7 - file;
+      rank = 7 - rank;
+    }
+    return { x: rect.left + (file + 0.5) * sq, y: rect.top + (7 - rank + 0.5) * sq };
+  };
+  const evOpts = (pt) => ({
+    bubbles: true,
+    cancelable: true,
+    view: window,
+    clientX: pt.x,
+    clientY: pt.y,
+    button: 0,
+    pointerId: 1,
+    pointerType: 'mouse',
+    isPrimary: true
+  });
+  const tap = (pt) => {
+    const el = document.elementFromPoint(pt.x, pt.y);
+    if (!el) return;
+    el.dispatchEvent(new PointerEvent('pointerdown', evOpts(pt)));
+    el.dispatchEvent(new PointerEvent('pointerup', evOpts(pt)));
+    el.dispatchEvent(new MouseEvent('mousedown', evOpts(pt)));
+    el.dispatchEvent(new MouseEvent('mouseup', evOpts(pt)));
+    el.dispatchEvent(new MouseEvent('click', evOpts(pt)));
+  };
+  tap(center(from));
+  setTimeout(() => {
+    tap(center(to));
+    if (promo) {
+      setTimeout(() => {
+        const root = boardEl.shadowRoot || boardEl;
+        const q = root.querySelector('.promotion-piece.q') || root.querySelector('[data-piece="q"]');
+        if (q) {
+          const r = q.getBoundingClientRect();
+          tap({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+        }
+      }, 150);
+    }
+  }, 120);
 }
 
 function scheduleRender(lines, fen) {
@@ -597,10 +667,15 @@ function renderResult(lines, fen) {
   const flipped = isFlipped(boardEl);
   const width = Math.max(0.5, settings.thickness * 0.5);
   const g = document.createElementNS(SVG_NS, 'g');
-  lines.forEach((line, i) => {
+  const ordered = lines.map((line, i) => ({ line, i })).sort((a, b) => (b.i === 0) - (a.i === 0));
+  ordered.forEach(({ line, i }) => {
     const isBest = i === 0;
-    const color = isBest ? settings.bestColor : settings.altColor;
-    const w = isBest ? width : Math.max(0.6, width * (1 - 0.08 * i));
+    const color = isBest
+      ? settings.bestColor
+      : (i === 1 ? settings.altColor : (settings.otherColor || settings.altColor));
+    const w = isBest
+      ? width * 1.1
+      : Math.max(0.6, width * (1 - 0.08 * i));
     const op = Math.max(0.4, (settings.opacity / 100) * (isBest ? 1 : 0.9 - 0.07 * i));
     drawArrow(g, line.uci.slice(0, 2), line.uci.slice(2, 4), color, w, op.toFixed(2), flipped, isBest, line.score);
   });

@@ -18,6 +18,12 @@ async function ensureOffscreen() {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'coach-live') {
+    if (msg.tabId) {
+      chrome.tabs.sendMessage(msg.tabId, { type: 'coach-live', fen: msg.fen, lines: msg.lines }).catch(() => {});
+    }
+    return false;
+  }
   if (msg && msg.type === 'coach-inject') {
     const tabId = sender.tab && sender.tab.id;
     if (tabId) {
@@ -30,8 +36,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
   if (msg && (msg.type === 'coach-analyze' || msg.type === 'coach-status' || msg.type === 'coach-warmup')) {
+    const tabId = sender.tab && sender.tab.id;
     ensureOffscreen()
-      .then(() => chrome.runtime.sendMessage({ ...msg, from: 'background' }))
+      .then(() => chrome.runtime.sendMessage({ ...msg, from: 'background', tabId }))
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ error: String(err && err.message || err) }));
     return true;

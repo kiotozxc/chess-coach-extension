@@ -129,7 +129,7 @@ function handleEngineLine(line, resolveInit) {
           if (l) lines.push(l);
         }
         if (lines.length) {
-          chrome.runtime.sendMessage({ type: 'coach-live', fen: current.fen, lines }).catch(() => {});
+          chrome.runtime.sendMessage({ type: 'coach-live', fen: current.fen, lines, tabId: current.tabId }).catch(() => {});
         }
       }
     }
@@ -216,9 +216,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.from !== 'background') return false;
     const req = {
       fen: msg.fen,
-      movetime: Math.min(5000, Math.max(50, msg.movetime | 0 || 600)),
+      movetime: Math.min(20000, Math.max(1, msg.movetime | 0 || 600)),
       multipv: Math.min(7, Math.max(1, msg.multipv | 0 || 1)),
-      skill: Math.min(20, Math.max(0, msg.skill == null ? 20 : msg.skill | 0))
+      skill: Math.min(20, Math.max(0, msg.skill == null ? 20 : msg.skill | 0)),
+      tabId: msg.tabId | 0 || undefined
     };
     const stale = waiters.get(req.fen);
     if (stale) stale({ fen: req.fen, lines: [], superseded: true });

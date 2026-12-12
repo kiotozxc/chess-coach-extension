@@ -98,7 +98,7 @@
 
   <div class="row">
     <label for="movetime">Время на ход (скорость)</label>
-    <input type="range" id="movetime" min="200" max="3000" step="100">
+    <input type="range" id="movetime" min="1" max="20000" step="1">
     <span class="value" id="movetimeVal"></span>
   </div>
 
@@ -126,13 +126,23 @@
   </div>
 
   <div class="row">
-    <label for="altColor">Цвет остальных</label>
+    <label for="altColor">Цвет 2-го хода</label>
     <input type="color" id="altColor">
+  </div>
+
+  <div class="row">
+    <label for="otherColor">Цвет остальных</label>
+    <input type="color" id="otherColor">
   </div>
 
   <div class="row">
     <label for="showEval">Показывать оценку</label>
     <span class="toggle"><input type="checkbox" id="showEval"><span></span></span>
+  </div>
+
+  <div class="row">
+    <label for="autoMove">Автоход <span style="color:#9b9a97">(делает лучший ход сам)</span></label>
+    <span class="toggle"><input type="checkbox" id="autoMove"><span></span></span>
   </div>
 
   <div class="note">
