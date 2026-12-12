@@ -1,0 +1,156 @@
+'use strict';
+
+const ENGINE_URL = chrome.runtime.getURL('engine/stockfish-19-lite-single.js');
+
+let worker = null;
+let engineReady = false;
+let initPromise = null;
+
+let current = null;
+let pending = null;
+let analyzing = false;
+
+let multipvLines = new Map();
+let currentMultiPv = 1;
+const waiters = new Map();
+
+function post(str) {
+  if (worker) worker.postMessage(str);
+}
+
+function spawnWorker() {
+  if (initPromise) return initPromise;
+  initPromise = new Promise((resolve, reject) => {
+    try {
+      worker = new Worker(ENGINE_URL);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    worker.onmessage = (ev) => handleEngineLine(String(ev.data), resolve);
+    worker.onerror = (err) => {
+      engineReady = false;
+      initPromise = null;
+      reject(new Error('engine worker error: ' + (err.message || 'unknown')));
+    };
+    post('uci');
+    setTimeout(() => {
+      if (!engineReady) {
+        reject(new Error('engine init timeout'));
+        initPromise = null;
+      }
+    }, 15000);
+  });
+  return initPromise;
+}
+
+function handleEngineLine(line, resolveInit) {
+  if (line.startsWith('uciok')) {
+    post('setoption name MultiPV value 1');
+    post('isready');
+    return;
+  }
+  if (line.startsWith('readyok')) {
+    engineReady = true;
+    resolveInit();
+    return;
+  }
+  if (line.startsWith('info')) {
+    const pvMatch = line.match(/\bpv ([a-h][1-8][a-h][1-8][qrbn]?)/);
+    if (!pvMatch) return;
+    const mpMatch = line.match(/\bmultipv (\d+)/);
+    const pvIndex = mpMatch ? parseInt(mpMatch[1], 10) : 1;
+    let score = null;
+    const cpMatch = line.match(/\bscore cp (-?\d+)/);
+    const mateMatch = line.match(/\bscore mate (-?\d+)/);
+    if (mateMatch) {
+      score = { type: 'mate', value: parseInt(mateMatch[1], 10) };
+    } else if (cpMatch) {
+      score = { type: 'cp', value: parseInt(cpMatch[1], 10) };
+    }
+    if (current && score && pvIndex <= current.multipv) {
+      multipvLines.set(pvIndex, { uci: pvMatch[1], score });
+    }
+    return;
+  }
+  if (line.startsWith('bestmove')) {
+    analyzing = false;
+    const move = line.split(/\s+/)[1];
+    finishCurrent(move === '(none)' ? [] : undefined);
+    if (pending) {
+      const next = pending;
+      pending = null;
+      startAnalysis(next);
+    }
+  }
+}
+
+function finishCurrent(noMoves) {
+  const req = current;
+  current = null;
+  if (!req) return;
+  const resolve = waiters.get(req.fen);
+  waiters.delete(req.fen);
+  let lines = [];
+  if (noMoves !== undefined) {
+    lines = [];
+  } else {
+    for (let i = 1; i <= req.multipv; i++) {
+      const l = multipvLines.get(i);
+      if (l) lines.push(l);
+    }
+  }
+  multipvLines = new Map();
+  if (resolve) resolve({ fen: req.fen, lines });
+}
+
+function startAnalysis(req) {
+  current = req;
+  multipvLines = new Map();
+  analyzing = true;
+  if (req.multipv !== currentMultiPv) {
+    currentMultiPv = req.multipv;
+    post('setoption name MultiPV value ' + req.multipv);
+  }
+  post('position fen ' + req.fen);
+  post('go movetime ' + Math.max(50, req.movetime | 0));
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg) return false;
+
+  if (msg.type === 'coach-status') {
+    sendResponse({ ready: engineReady, analyzing });
+    return false;
+  }
+
+  if (msg.type === 'coach-analyze') {
+    const req = {
+      fen: msg.fen,
+      movetime: Math.min(5000, Math.max(50, msg.movetime | 0 || 600)),
+      multipv: Math.min(3, Math.max(1, msg.multipv | 0 || 1))
+    };
+    const stale = waiters.get(req.fen);
+    if (stale) stale({ fen: req.fen, lines: [], superseded: true });
+    waiters.set(req.fen, sendResponse);
+
+    spawnWorker()
+      .then(() => {
+        if (analyzing && current) {
+          if (current.fen === req.fen) return;
+          pending = req;
+          post('stop');
+        } else {
+          startAnalysis(req);
+        }
+      })
+      .catch((err) => {
+        const resolve = waiters.get(req.fen);
+        waiters.delete(req.fen);
+        if (resolve) resolve({ fen: req.fen, lines: [], error: String(err && err.message || err) });
+      });
+    return true;
+  }
+
+  return false;
+});

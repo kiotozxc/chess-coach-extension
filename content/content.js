@@ -1,0 +1,442 @@
+'use strict';
+
+const DEFAULTS = {
+  enabled: true,
+  arrowCount: 1,
+  movetimeMs: 600,
+  bestColor: '#81b64c',
+  altColor: '#f7c631',
+  thickness: 8,
+  opacity: 90,
+  showEval: true
+};
+
+let settings = { ...DEFAULTS };
+
+chrome.storage.sync.get(DEFAULTS).then((s) => {
+  settings = { ...DEFAULTS, ...s };
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'sync') return;
+  for (const [key, { newValue }] of Object.entries(changes)) {
+    if (key in DEFAULTS) settings[key] = newValue;
+  }
+  clearArrows();
+  if (boardState) scheduleAnalysis();
+});
+
+/* ------------------------------------------------------------------ */
+/* Доступ только к партиям против ботов                                */
+/* ------------------------------------------------------------------ */
+
+const BOT_URL_RE = /^\/play\/computer(\/|$)/;
+const COMPETITIVE_RE = /^\/(game|live|daily)\//;
+
+function isBotGame() {
+  const path = location.pathname;
+  if (COMPETITIVE_RE.test(path)) return false;
+  return BOT_URL_RE.test(path);
+}
+
+/* ------------------------------------------------------------------ */
+/* Отслеживание состояния доски                                        */
+/* ------------------------------------------------------------------ */
+
+const START_PLACEMENT = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+
+let boardState = null;
+
+function newBoardState(pieces) {
+  const st = {
+    pieces,
+    lastMove: null,
+    rights: { K: true, Q: true, k: true, q: true }
+  };
+  refreshRightsByPresence(st);
+  if (placementToFen(st.pieces) !== START_PLACEMENT) {
+    st.rights = { K: false, Q: false, k: false, q: false };
+  }
+  return st;
+}
+
+function refreshRightsByPresence(st) {
+  const has = (sq, c, p) => {
+    const pc = st.pieces.get(sq);
+    return pc && pc.c === c && pc.p === p;
+  };
+  st.rights.K = has('e1', 'w', 'k') && has('h1', 'w', 'r');
+  st.rights.Q = has('e1', 'w', 'k') && has('a1', 'w', 'r');
+  st.rights.k = has('e8', 'b', 'k') && has('h8', 'b', 'r');
+  st.rights.q = has('e8', 'b', 'k') && has('a8', 'b', 'r');
+}
+
+function placementToFen(pieces) {
+  const rows = [];
+  for (let rank = 8; rank >= 1; rank--) {
+    let row = '';
+    let empty = 0;
+    for (const file of 'abcdefgh') {
+      const pc = pieces.get(file + rank);
+      if (!pc) {
+        empty++;
+        continue;
+      }
+      if (empty) {
+        row += empty;
+        empty = 0;
+      }
+      const letter = pc.p;
+      row += pc.c === 'w' ? letter.toUpperCase() : letter;
+    }
+    if (empty) row += empty;
+    rows.push(row);
+  }
+  return rows.join('/');
+}
+
+function parseDomPieces(boardEl) {
+  const pieces = new Map();
+  for (const el of boardEl.querySelectorAll('.piece')) {
+    const m = el.className.match(/(?:^|\s)piece\s+([wb])([pnbrqk])\s+square-([a-h][1-8])(?:\s|$)/);
+    if (!m) continue;
+    if (/\b(?:dragging|ghost|fading)\b/.test(el.className)) continue;
+    pieces.set(m[3], { c: m[1], p: m[2] });
+  }
+  return pieces;
+}
+
+function diffMove(st, next) {
+  const moves = [];
+  for (const [sq, pc] of st.pieces) {
+    const np = next.get(sq);
+    if (np && np.c === pc.c && np.p === pc.p) continue;
+    moves.push({ type: 'gone', sq, pc });
+  }
+  for (const [sq, pc] of next) {
+    const op = st.pieces.get(sq);
+    if (op && op.c === pc.c && op.p === pc.p) continue;
+    moves.push({ type: 'new', sq, pc });
+  }
+  const gone = moves.filter((m) => m.type === 'gone');
+  const added = moves.filter((m) => m.type === 'new');
+  for (const a of added) {
+    const g = gone.find((m) => m.pc.c === a.pc.c && m.pc.p === a.pc.p && m.sq !== a.sq);
+    if (g) return { from: g.sq, to: a.sq, pc: a.pc };
+  }
+  return null;
+}
+
+function updateBoardState() {
+  const boardEl = findBoardEl();
+  if (!boardEl) return;
+  const pieces = parseDomPieces(boardEl);
+  if (pieces.size === 0) {
+    boardState = null;
+    clearArrows();
+    return;
+  }
+
+  if (!boardState) {
+    boardState = newBoardState(pieces);
+    scheduleAnalysis();
+    return;
+  }
+
+  const sameAsTracked = placementToFen(pieces) === placementToFen(boardState.pieces);
+  if (sameAsTracked) return;
+
+  const move = diffMove(boardState, pieces);
+  boardState.pieces = pieces;
+
+  if (move) {
+    boardState.lastMove = move;
+    refreshRightsByPresence(boardState);
+  } else {
+    boardState = newBoardState(pieces);
+  }
+  scheduleAnalysis();
+}
+
+function detectTurn() {
+  if (!boardState) return null;
+  const lm = boardState.lastMove;
+  if (lm) return lm.pc.c === 'w' ? 'b' : 'w';
+  const hl = lastMoveFromHighlights();
+  if (hl) {
+    const toPiece = boardState.pieces.get(hl.to);
+    if (toPiece) return toPiece.c === 'w' ? 'b' : 'w';
+  }
+  return null;
+}
+
+function lastMoveFromHighlights() {
+  const boardEl = findBoardEl();
+  if (!boardEl) return null;
+  const squares = [];
+  for (const el of boardEl.querySelectorAll('.highlight')) {
+    const m = el.className.match(/square-([a-h][1-8])/);
+    if (m) squares.push(m[1]);
+  }
+  const uniq = [...new Set(squares)];
+  if (uniq.length !== 2) return null;
+  const [a, b] = uniq;
+  const pa = boardState && boardState.pieces.get(a);
+  const pb = boardState && boardState.pieces.get(b);
+  if (pa && pb) return pa.c !== pb.c ? { from: a, to: b } : { from: b, to: a };
+  if (pa) return { from: a, to: b };
+  if (pb) return { from: b, to: a };
+  return { from: a, to: b };
+}
+
+function buildFen() {
+  if (!boardState) return null;
+  const turn = detectTurn();
+  if (!turn) return null;
+  const lm = boardState.lastMove;
+  let ep = '-';
+  if (lm && lm.pc.p === 'p') {
+    const fromRank = parseInt(lm.from[1], 10);
+    const toRank = parseInt(lm.to[1], 10);
+    if (Math.abs(toRank - fromRank) === 2) {
+      const midRank = (fromRank + toRank) / 2;
+      ep = lm.to[0] + midRank;
+    }
+  }
+  const r = boardState.rights;
+  let castling = '';
+  if (r.K) castling += 'K';
+  if (r.Q) castling += 'Q';
+  if (r.k) castling += 'k';
+  if (r.q) castling += 'q';
+  return placementToFen(boardState.pieces) + ' ' + turn + ' ' + (castling || '-') + ' ' + ep + ' 0 1';
+}
+
+/* ------------------------------------------------------------------ */
+/* Анализ                                                              */
+/* ------------------------------------------------------------------ */
+
+let analysisTimer = null;
+let lastAnalyzedFen = null;
+
+function scheduleAnalysis() {
+  clearTimeout(analysisTimer);
+  analysisTimer = setTimeout(requestAnalysis, 120);
+}
+
+function requestAnalysis() {
+  if (!settings.enabled || !isBotGame()) {
+    clearArrows();
+    updateBadge();
+    return;
+  }
+  const fen = buildFen();
+  if (!fen || !boardState) {
+    clearArrows();
+    return;
+  }
+  lastAnalyzedFen = fen;
+  updateBadge();
+  chrome.runtime
+    .sendMessage({
+      type: 'coach-analyze',
+      fen,
+      movetime: settings.movetimeMs,
+      multipv: settings.arrowCount
+    })
+    .then((res) => {
+      if (!res || res.error) {
+        if (res && res.error) console.warn('[Coach] движок:', res.error);
+        return;
+      }
+      if (res.fen !== lastAnalyzedFen) return;
+      renderResult(res.lines);
+    })
+    .catch(() => {});
+}
+
+/* ------------------------------------------------------------------ */
+/* Стрелки                                                             */
+/* ------------------------------------------------------------------ */
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let svgEl = null;
+let badgeEl = null;
+let evalEl = null;
+
+function findBoardEl() {
+  return document.querySelector('wc-chess-board') || document.querySelector('div.board');
+}
+
+function ensureOverlay() {
+  const boardEl = findBoardEl();
+  if (!boardEl) return null;
+  if (svgEl && svgEl.isConnected && boardEl.contains(svgEl)) return boardEl;
+
+  svgEl = document.createElementNS(SVG_NS, 'svg');
+  svgEl.setAttribute('class', 'coach-arrows');
+  svgEl.setAttribute('viewBox', '0 0 100 100');
+  svgEl.setAttribute('preserveAspectRatio', 'none');
+  boardEl.appendChild(svgEl);
+
+  badgeEl = document.createElement('div');
+  badgeEl.className = 'coach-badge';
+  badgeEl.textContent = 'Coach';
+  boardEl.appendChild(badgeEl);
+
+  evalEl = document.createElement('div');
+  evalEl.className = 'coach-eval';
+  boardEl.appendChild(evalEl);
+
+  return boardEl;
+}
+
+function isFlipped(boardEl) {
+  return boardEl.classList.contains('flipped');
+}
+
+function squareToXY(sq, flipped) {
+  let file = sq.charCodeAt(0) - 97;
+  let rank = parseInt(sq[1], 10) - 1;
+  if (flipped) {
+    file = 7 - file;
+    rank = 7 - rank;
+  }
+  return { x: (file + 0.5) * 12.5, y: (7 - rank + 0.5) * 12.5 };
+}
+
+function drawArrow(g, from, to, color, width, opacity, flipped, isBest) {
+  const a = squareToXY(from, flipped);
+  const b = squareToXY(to, flipped);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.5) return;
+  const ux = dx / len;
+  const uy = dy / len;
+  const headLen = Math.max(width * 2.2, 4);
+  const headHalf = headLen * 0.6;
+  const tipX = b.x - ux * 3;
+  const tipY = b.y - uy * 3;
+  const baseX = tipX - ux * headLen;
+  const baseY = tipY - uy * headLen;
+  const nx = -uy;
+  const ny = ux;
+  const lineEndX = baseX - ux * width * 0.2;
+  const lineEndY = baseY - uy * width * 0.2;
+
+  const line = document.createElementNS(SVG_NS, 'line');
+  line.setAttribute('x1', a.x);
+  line.setAttribute('y1', a.y);
+  line.setAttribute('x2', lineEndX);
+  line.setAttribute('y2', lineEndY);
+  line.setAttribute('stroke', color);
+  line.setAttribute('stroke-width', width);
+  line.setAttribute('stroke-linecap', 'round');
+  line.setAttribute('opacity', opacity);
+  if (!isBest) line.setAttribute('stroke-dasharray', `${width * 0.9} ${width * 1.1}`);
+  g.appendChild(line);
+
+  const p1 = `${tipX},${tipY}`;
+  const p2 = `${baseX + nx * headHalf},${baseY + ny * headHalf}`;
+  const p3 = `${baseX - nx * headHalf},${baseY - ny * headHalf}`;
+  const head = document.createElementNS(SVG_NS, 'polygon');
+  head.setAttribute('points', `${p1} ${p2} ${p3}`);
+  head.setAttribute('fill', color);
+  head.setAttribute('opacity', opacity);
+  g.appendChild(head);
+}
+
+function scoreText(score) {
+  if (!score) return '';
+  if (score.type === 'mate') {
+    const m = score.value;
+    return (m > 0 ? 'M' + m : '-M' + Math.abs(m));
+  }
+  const v = (score.value / 100).toFixed(1);
+  return score.value >= 0 ? '+' + v : v;
+}
+
+function renderResult(lines) {
+  const boardEl = ensureOverlay();
+  if (!boardEl || !svgEl) return;
+  clearArrows();
+
+  if (!lines.length) {
+    updateBadge();
+    return;
+  }
+  const flipped = isFlipped(boardEl);
+  const width = settings.thickness;
+  const g = document.createElementNS(SVG_NS, 'g');
+  lines.forEach((line, i) => {
+    const isBest = i === 0;
+    const color = isBest ? settings.bestColor : settings.altColor;
+    const opacity = Math.max(0.25, (settings.opacity / 100) * (isBest ? 1 : 0.75 - 0.15 * i));
+    drawArrow(g, line.uci.slice(0, 2), line.uci.slice(2, 4), color, width, opacity.toFixed(2), flipped, isBest);
+  });
+  svgEl.appendChild(g);
+
+  if (settings.showEval && lines[0].score) {
+    evalEl.textContent = scoreText(lines[0].score);
+    evalEl.classList.add('visible');
+  }
+  updateBadge();
+}
+
+function clearArrows() {
+  if (svgEl) while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
+  if (evalEl) {
+    evalEl.textContent = '';
+    evalEl.classList.remove('visible');
+  }
+}
+
+function updateBadge() {
+  if (!badgeEl) return;
+  const bot = isBotGame();
+  const on = settings.enabled && bot;
+  badgeEl.classList.toggle('on', on);
+  badgeEl.textContent = on ? 'Coach: боты' : 'Coach: off';
+  badgeEl.style.display = bot ? '' : 'none';
+}
+
+/* ------------------------------------------------------------------ */
+/* Наблюдение за страницей                                             */
+/* ------------------------------------------------------------------ */
+
+let observer = null;
+
+function observeBoard() {
+  if (observer) {
+    observer.disconnect();
+    observer = null;
+  }
+  const boardEl = findBoardEl();
+  if (!boardEl) return;
+  observer = new MutationObserver(() => {
+    ensureOverlay();
+    updateBoardState();
+  });
+  observer.observe(boardEl, { attributes: true, subtree: true, childList: true, attributeFilter: ['class', 'style'] });
+  ensureOverlay();
+  updateBoardState();
+}
+
+let pageObserver = null;
+
+function watchForBoard() {
+  pageObserver = new MutationObserver(() => {
+    const boardEl = findBoardEl();
+    if (boardEl && (!observer || !boardEl.contains(svgEl))) {
+      observeBoard();
+    }
+  });
+  pageObserver.observe(document.body, { childList: true, subtree: true });
+}
+
+window.addEventListener('resize', () => {
+  if (lastAnalyzedFen) scheduleAnalysis();
+});
+
+watchForBoard();
+updateBadge();

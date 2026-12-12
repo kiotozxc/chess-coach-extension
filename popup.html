@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      width: 300px;
+      margin: 0;
+      padding: 14px;
+      font: 13px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: #262421;
+      color: #e8e6e3;
+    }
+    h1 { font-size: 15px; margin: 0 0 4px; color: #81b64c; }
+    .sub { color: #9b9a97; font-size: 11px; margin-bottom: 12px; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; }
+    .row label { flex: 1; }
+    .toggle { position: relative; width: 40px; height: 22px; flex: none; }
+    .toggle input { display: none; }
+    .toggle span {
+      position: absolute; inset: 0; border-radius: 11px;
+      background: #4b4845; cursor: pointer; transition: background .15s;
+    }
+    .toggle span::after {
+      content: ""; position: absolute; top: 2px; left: 2px;
+      width: 18px; height: 18px; border-radius: 50%;
+      background: #fff; transition: transform .15s;
+    }
+    .toggle input:checked + span { background: #81b64c; }
+    .toggle input:checked + span::after { transform: translateX(18px); }
+    input[type="range"] { width: 130px; }
+    input[type="color"] { width: 34px; height: 24px; border: none; padding: 0; background: none; cursor: pointer; }
+    select, input[type="range"] { accent-color: #81b64c; }
+    .value { min-width: 42px; text-align: right; color: #9b9a97; font-size: 12px; }
+    .note {
+      margin-top: 12px; padding: 8px 10px; border-radius: 6px;
+      background: #33312e; color: #b8b6b2; font-size: 11px;
+    }
+    .note b { color: #81b64c; }
+    .status { margin-top: 8px; font-size: 11px; color: #9b9a97; }
+  </style>
+</head>
+<body>
+  <h1>♟ Chess Coach</h1>
+  <div class="sub">Лучшие ходы стрелками — только против ботов chess.com</div>
+
+  <div class="row">
+    <label for="enabled">Включено <span style="color:#9b9a97">(Alt+Shift+C)</span></label>
+    <span class="toggle"><input type="checkbox" id="enabled"><span></span></span>
+  </div>
+
+  <div class="row">
+    <label for="arrowCount">Стрелок</label>
+    <select id="arrowCount">
+      <option value="1">1 (лучший)</option>
+      <option value="2">2</option>
+      <option value="3">3</option>
+    </select>
+  </div>
+
+  <div class="row">
+    <label for="movetime">Сила/скорость</label>
+    <input type="range" id="movetime" min="200" max="2000" step="100">
+    <span class="value" id="movetimeVal"></span>
+  </div>
+
+  <div class="row">
+    <label for="thickness">Толщина стрелок</label>
+    <input type="range" id="thickness" min="4" max="14" step="1">
+    <span class="value" id="thicknessVal"></span>
+  </div>
+
+  <div class="row">
+    <label for="opacity">Прозрачность</label>
+    <input type="range" id="opacity" min="30" max="100" step="5">
+    <span class="value" id="opacityVal"></span>
+  </div>
+
+  <div class="row">
+    <label for="bestColor">Цвет лучшего хода</label>
+    <input type="color" id="bestColor">
+  </div>
+
+  <div class="row">
+    <label for="altColor">Цвет остальных</label>
+    <input type="color" id="altColor">
+  </div>
+
+  <div class="row">
+    <label for="showEval">Показывать оценку</label>
+    <span class="toggle"><input type="checkbox" id="showEval"><span></span></span>
+  </div>
+
+  <div class="note">
+    Стрелки появляются <b>только</b> на страницах <b>chess.com/play/computer</b> — в играх против ботов.
+    В онлайн-партиях, турнирах и любых играх против людей расширение полностью неактивно.
+  </div>
+
+  <div class="status" id="engineStatus"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
