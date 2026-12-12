@@ -55,7 +55,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       url: location.href,
       botGame: isBotGame(),
       boardFound: !!findBoardEl(),
-      pieces: boardState ? boardState.pieces.size : 0,
+      fenSource: pageFenFresh() ? 'game API' : 'DOM',
+      pieces: pageFenFresh() ? countPieces(pageFen.fen) : (boardState ? boardState.pieces.size : 0),
       fen: lastAnalyzedFen,
       enabled: settings.enabled,
       log: debugLog.slice(-20)
@@ -64,6 +65,52 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   return false;
 });
+
+/* ------------------------------------------------------------------ */
+/* Позиция из мира страницы (обход Shadow DOM)                         */
+/* ------------------------------------------------------------------ */
+
+let pageFen = null;
+let injectRequestedAt = 0;
+let injectLogCount = 0;
+
+function normPlayingAs(v) {
+  if (v === 'w' || v === 'white' || v === 1 || v === '1') return 'w';
+  if (v === 'b' || v === 'black' || v === 2 || v === '2') return 'b';
+  return null;
+}
+
+function countPieces(fen) {
+  return ((fen.split(' ')[0] || '').match(/[a-zA-Z]/g) || []).length;
+}
+
+function pageFenFresh() {
+  return !!(pageFen && Date.now() - pageFen.t < 5000);
+}
+
+window.addEventListener('message', (ev) => {
+  if (ev.origin !== location.origin) return;
+  const d = ev.data;
+  if (!d || d.source !== 'chess-coach-inject' || typeof d.fen !== 'string') return;
+  const prev = pageFen && pageFen.fen;
+  pageFen = { fen: d.fen, playingAs: normPlayingAs(d.playingAs), t: Date.now() };
+  if (d.fen !== prev) {
+    dlog('FEN из игры: ' + d.fen.split(' ').slice(0, 2).join(' '));
+    scheduleAnalysis();
+  }
+});
+
+function ensureInjector() {
+  if (!isBotGame() || pageFenFresh()) return;
+  const now = Date.now();
+  if (now - injectRequestedAt < 2500) return;
+  injectRequestedAt = now;
+  if (injectLogCount < 3) {
+    injectLogCount++;
+    dlog('запрос инъекции в страницу…');
+  }
+  chrome.runtime.sendMessage({ type: 'coach-inject' }).catch(() => {});
+}
 
 /* ------------------------------------------------------------------ */
 /* Отслеживание состояния доски                                        */
@@ -167,6 +214,7 @@ function updateBoardState() {
   if (boardEl.querySelector('.piece.dragging')) return;
   const pieces = parseDomPieces(boardEl);
   if (pieces.size === 0) {
+    if (pageFenFresh()) return;
     boardState = null;
     clearArrows();
     return;
@@ -176,7 +224,7 @@ function updateBoardState() {
     boardState = newBoardState(pieces);
     dlog('доска найдена: ' + pieces.size + ' фигур');
     maybeWarmup();
-    scheduleAnalysis();
+    if (!pageFenFresh()) scheduleAnalysis();
     return;
   }
 
@@ -193,7 +241,7 @@ function updateBoardState() {
   } else {
     boardState = newBoardState(pieces);
   }
-  scheduleAnalysis();
+  if (!pageFenFresh()) scheduleAnalysis();
 }
 
 function detectTurn() {
@@ -277,8 +325,8 @@ function requestAnalysis() {
     updateBadge();
     return;
   }
-  const fen = buildFen();
-  if (!fen || !boardState) {
+  const fen = pageFenFresh() ? pageFen.fen : buildFen();
+  if (!fen || (!pageFenFresh() && !boardState)) {
     dlog('анализ пропущен: не удалось собрать FEN');
     clearArrows();
     return;
@@ -351,6 +399,7 @@ function ensureOverlay() {
 }
 
 function isFlipped(boardEl) {
+  if (pageFenFresh() && pageFen.playingAs) return pageFen.playingAs === 'b';
   return boardEl.classList.contains('flipped');
 }
 
@@ -505,6 +554,7 @@ function ensureWatching() {
     return;
   }
   if (observer && observedBoardEl === boardEl && boardEl.contains(svgEl)) return;
+  ensureInjector();
   observeBoard(boardEl);
 }
 
@@ -512,6 +562,9 @@ window.addEventListener('resize', () => {
   if (lastAnalyzedFen) scheduleAnalysis();
 });
 
-setInterval(ensureWatching, 1500);
+setInterval(() => {
+  ensureWatching();
+  ensureInjector();
+}, 1500);
 ensureWatching();
 updateBadge();

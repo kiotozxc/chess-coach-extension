@@ -18,6 +18,17 @@ async function ensureOffscreen() {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'coach-inject') {
+    const tabId = sender.tab && sender.tab.id;
+    if (tabId) {
+      chrome.scripting.executeScript({
+        target: { tabId },
+        files: ['content/inject.js'],
+        world: 'MAIN'
+      }).catch(() => {});
+    }
+    return false;
+  }
   if (msg && (msg.type === 'coach-analyze' || msg.type === 'coach-status' || msg.type === 'coach-warmup')) {
     ensureOffscreen()
       .then(() => chrome.runtime.sendMessage(msg))

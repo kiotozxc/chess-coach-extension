@@ -99,7 +99,7 @@ async function refreshPageStatus() {
     setLine('diagPage',
       'Страница: ' + gate +
       ' | доска: ' + (res.boardFound ? 'найдена ✓' : 'не найдена ✗') +
-      ' | фигур: ' + res.pieces +
+      ' | фигур: ' + res.pieces + ' (' + (res.fenSource || '?') + ')' +
       ' | вкл: ' + (res.enabled ? 'да' : 'нет'),
       res.botGame && res.boardFound ? 'ok' : '');
     const log = (res.log || []).map((l) => l.t + ' ' + l.msg).join('\n');
