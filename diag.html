@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Chess Coach — диагностика</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      padding: 14px;
+      font: 13px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: #262421;
+      color: #e8e6e3;
+    }
+    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    h1 { font-size: 15px; margin: 0; color: #81b64c; }
+    .close {
+      border: none; cursor: pointer; width: 28px; height: 28px;
+      border-radius: 6px; background: #4b4845; color: #e8e6e3;
+      font-size: 15px; line-height: 1;
+    }
+    .close:hover { background: #e06c5a; }
+    .line { font-size: 11px; color: #9b9a97; margin-bottom: 4px; word-break: break-all; }
+    .line.ok { color: #81b64c; }
+    .line.bad { color: #e06c5a; }
+    button {
+      margin: 6px 0; padding: 6px 10px; width: 100%;
+      border: none; border-radius: 6px; cursor: pointer;
+      background: #4b4845; color: #e8e6e3; font-size: 12px;
+    }
+    button:hover { background: #5a5754; }
+    pre {
+      max-height: 190px; overflow-y: auto; margin: 4px 0 10px;
+      padding: 6px; border-radius: 6px; background: #1c1b19;
+      font: 10px/1.5 monospace; color: #9b9a97; white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <h1>&#9856; Диагностика Chess Coach</h1>
+    <button class="close" id="closeBtn" title="Закрыть">&#10005;</button>
+  </div>
+  <div class="line" id="diagPage">Страница: …</div>
+  <div class="line" id="diagEngine">Движок: …</div>
+  <button id="testEngine">Проверить движок (тестовый анализ)</button>
+  <div class="line" style="margin-top:6px">Лог страницы:</div>
+  <pre id="diagLog"></pre>
+  <div class="line" style="margin-top:6px">Лог движка:</div>
+  <pre id="diagEngineLog"></pre>
+  <script src="diag.js"></script>
+</body>
+</html>
