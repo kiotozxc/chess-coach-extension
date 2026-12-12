@@ -54,7 +54,9 @@ for (const id of ['enabled', 'arrowCount', 'movetime', 'thickness', 'opacity', '
 
 chrome.runtime.sendMessage({ type: 'coach-status' }).then((res) => {
   const el = $('engineStatus');
-  if (!res || res.error) {
+  if (res && res.error) {
+    el.textContent = 'Движок: ошибка — ' + res.error;
+  } else if (!res) {
     el.textContent = 'Движок: ещё не запущен (запустится при первом ходе)';
   } else {
     el.textContent = 'Движок Stockfish 19 (lite): ' + (res.ready ? 'готов' : 'загружается…');

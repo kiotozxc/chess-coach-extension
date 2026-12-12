@@ -1,10 +1,13 @@
 'use strict';
 
 const ENGINE_URL = chrome.runtime.getURL('engine/stockfish-19-lite-single.js');
+const INIT_RETRY_MS = 5000;
 
 let worker = null;
 let engineReady = false;
 let initPromise = null;
+let initFailedUntil = 0;
+let lastError = null;
 
 let current = null;
 let pending = null;
@@ -18,8 +21,23 @@ function post(str) {
   if (worker) worker.postMessage(str);
 }
 
+function killWorker() {
+  if (worker) {
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.terminate();
+    worker = null;
+  }
+}
+
 function spawnWorker() {
+  if (engineReady) return Promise.resolve();
   if (initPromise) return initPromise;
+  if (Date.now() < initFailedUntil) {
+    return Promise.reject(new Error(lastError || 'engine init failed, retrying later'));
+  }
+
+  killWorker();
   initPromise = new Promise((resolve, reject) => {
     try {
       worker = new Worker(ENGINE_URL);
@@ -27,21 +45,43 @@ function spawnWorker() {
       reject(err);
       return;
     }
-    worker.onmessage = (ev) => handleEngineLine(String(ev.data), resolve);
+    let settled = false;
+    worker.onmessage = (ev) => handleEngineLine(String(ev.data), (ok, msg) => {
+      if (settled) return;
+      settled = true;
+      if (ok) {
+        engineReady = true;
+        lastError = null;
+        resolve();
+      } else {
+        reject(new Error(msg));
+      }
+    });
     worker.onerror = (err) => {
-      engineReady = false;
-      initPromise = null;
+      if (settled) return;
+      settled = true;
       reject(new Error('engine worker error: ' + (err.message || 'unknown')));
     };
     post('uci');
     setTimeout(() => {
-      if (!engineReady) {
+      if (!settled) {
+        settled = true;
         reject(new Error('engine init timeout'));
-        initPromise = null;
       }
     }, 15000);
   });
-  return initPromise;
+
+  return initPromise.then(
+    (res) => { initPromise = null; return res; },
+    (err) => {
+      initPromise = null;
+      engineReady = false;
+      killWorker();
+      lastError = String(err && err.message || err);
+      initFailedUntil = Date.now() + INIT_RETRY_MS;
+      throw err;
+    }
+  );
 }
 
 function handleEngineLine(line, resolveInit) {
@@ -51,8 +91,7 @@ function handleEngineLine(line, resolveInit) {
     return;
   }
   if (line.startsWith('readyok')) {
-    engineReady = true;
-    resolveInit();
+    resolveInit(true);
     return;
   }
   if (line.startsWith('info')) {
@@ -120,7 +159,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return false;
 
   if (msg.type === 'coach-status') {
-    sendResponse({ ready: engineReady, analyzing });
+    sendResponse({ ready: engineReady, analyzing, error: lastError });
     return false;
   }
 

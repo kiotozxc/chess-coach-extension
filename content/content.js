@@ -127,8 +127,17 @@ function diffMove(st, next) {
 }
 
 function updateBoardState() {
+  if (!settings.enabled || !isBotGame()) {
+    if (boardState || lastAnalyzedFen) {
+      boardState = null;
+      clearArrows();
+    }
+    updateBadge();
+    return;
+  }
   const boardEl = findBoardEl();
   if (!boardEl) return;
+  if (boardEl.querySelector('.piece.dragging')) return;
   const pieces = parseDomPieces(boardEl);
   if (pieces.size === 0) {
     boardState = null;
@@ -267,6 +276,8 @@ function findBoardEl() {
   return document.querySelector('wc-chess-board') || document.querySelector('div.board');
 }
 
+const overlayEls = new Set();
+
 function ensureOverlay() {
   const boardEl = findBoardEl();
   if (!boardEl) return null;
@@ -286,6 +297,11 @@ function ensureOverlay() {
   evalEl = document.createElement('div');
   evalEl.className = 'coach-eval';
   boardEl.appendChild(evalEl);
+
+  overlayEls.clear();
+  overlayEls.add(svgEl);
+  overlayEls.add(badgeEl);
+  overlayEls.add(evalEl);
 
   return boardEl;
 }
@@ -405,16 +421,26 @@ function updateBadge() {
 /* ------------------------------------------------------------------ */
 
 let observer = null;
+let observedBoardEl = null;
 
-function observeBoard() {
+function isOwnMutation(m) {
+  let node = m.target;
+  while (node) {
+    if (overlayEls.has(node)) return true;
+    node = node.parentNode;
+  }
+  return false;
+}
+
+function observeBoard(boardEl) {
   if (observer) {
     observer.disconnect();
     observer = null;
   }
-  const boardEl = findBoardEl();
-  if (!boardEl) return;
-  observer = new MutationObserver(() => {
-    ensureOverlay();
+  observedBoardEl = boardEl;
+  observer = new MutationObserver((mutations) => {
+    if (mutations.every(isOwnMutation)) return;
+    if (boardEl.querySelector('.piece.dragging')) return;
     updateBoardState();
   });
   observer.observe(boardEl, { attributes: true, subtree: true, childList: true, attributeFilter: ['class', 'style'] });
@@ -422,21 +448,26 @@ function observeBoard() {
   updateBoardState();
 }
 
-let pageObserver = null;
-
-function watchForBoard() {
-  pageObserver = new MutationObserver(() => {
-    const boardEl = findBoardEl();
-    if (boardEl && (!observer || !boardEl.contains(svgEl))) {
-      observeBoard();
+function ensureWatching() {
+  const boardEl = findBoardEl();
+  if (!boardEl) {
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+      observedBoardEl = null;
+      boardState = null;
+      clearArrows();
     }
-  });
-  pageObserver.observe(document.body, { childList: true, subtree: true });
+    return;
+  }
+  if (observer && observedBoardEl === boardEl && boardEl.contains(svgEl)) return;
+  observeBoard(boardEl);
 }
 
 window.addEventListener('resize', () => {
   if (lastAnalyzedFen) scheduleAnalysis();
 });
 
-watchForBoard();
+setInterval(ensureWatching, 1500);
+ensureWatching();
 updateBadge();
